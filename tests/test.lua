@@ -1,0 +1,86 @@
+-- faux environnement WoW minimal
+function wipe(t) for k in pairs(t) do t[k]=nil end return t end
+local frames = {}
+function CreateFrame() local f = {} setmetatable(f,{__index=function() return function() end end}) return f end
+C_Timer = { After = function(_, fn) fn() end }
+function time() return 1000000 end
+function GetTime() return 0 end
+function GetRealmName() return "Test" end
+function UnitFactionGroup() return "Alliance" end
+function UnitName() return "Moi" end
+SlashCmdList = {}
+local items = { [3860] = {"Barre de mithril", 1, 100}, [8170] = {"Cuir robuste", 1, 75}, [7935] = {"Heaume orné en mithril", 2, 5000}, [3466]={"Fondant puissant",1,500} }
+function GetItemInfo(id) local i = items[id]; if i then return i[1], "|Hitem:"..id.."|h["..i[1].."]|h", i[2], nil,nil,nil,nil,nil,nil,nil, i[3] end end
+local bag = { [3860] = 4 }
+function GetItemCount(id) return bag[id] or 0 end
+function print(...) io.write(table.concat({...}," "),"\n") end
+
+local FP = {}
+local function load(f) local chunk = assert(loadfile(f)); chunk("ForgeProfit", FP) end
+local dir = "ForgeProfit/" -- lancé depuis la racine du dépôt
+load(dir.."Core.lua"); load(dir.."Prices.lua")
+FP.UI = { Refresh=function() end }
+ForgeProfitDB = nil
+-- simule ADDON_LOADED
+for _, h in pairs({}) do end
+ForgeProfitDB = {}
+-- init via handler: on ré-implémente l'appel
+FP.db = nil
+local ok = pcall(function() end)
+-- appeler initDB indirectement : reproduire le contenu
+ForgeProfitDB = { settings = { ahCut = 0.05, undercut = 1 }, recipes = {}, prices = {}, vendor = {}, lastProf = {}, manualSell = {} }
+FP.db = ForgeProfitDB
+
+local r = { name="Heaume orné en mithril", item=7935, made=1, r={ {3860,16,"Barre de mithril"}, {8170,6,"Cuir robuste"}, {3466,1,"Fondant puissant"} } }
+FP.db.recipes[FP.CharKey()] = { Forge = { [r.name] = r } }
+-- prix HV : mithril 1po (5), 1po20 (20), cuir 15pa (10); heaume min 8po (2 ventes); fondant au marchand 20pa
+FP.db.prices[FP.RealmKey()] = { t = 999000, total = 37,
+  min = { [3860]=10000, [8170]=1500, [7935]=80000 }, num = { [7935]=2 },
+  list = { [3860]={10000,5,12000,20}, [8170]={1500,10}, [7935]={80000,1,90000,1} } }
+FP.db.vendor[3466] = 2000
+
+local o = FP.Prices.Evaluate(r, 1)
+-- attendu: mithril 16 = 5*1po + 11*1po20 = 5+13.2 = 18.2po = 182000 ; cuir 6*15pa = 9000 ; fondant 2000 => coût 193000
+-- revente 80000-1 = 79999, taxe 4000 => net 75999 ; profit = -117001
+print("cost", o.cost, "outlay", o.outlay, "net", o.net, "fee", o.fee, "profit", o.profit, "margin", o.margin)
+assert(o.cost == 193000, "cost")
+-- débours: mithril 12 à acheter = 5*1po + 7*1po20 = 134000; cuir 9000; fondant 2000 => 145000
+assert(o.outlay == 145000, "outlay "..o.outlay)
+assert(o.net == 75999 and o.fee == 4000, "net")
+assert(o.profit == 75999-193000)
+local o3 = FP.Prices.Evaluate(r, 3) -- 48 mithril > 25 en vente => short
+assert(o3.short == true, "short")
+local st, got = FP.Prices.Stacks(3860, 12); assert(#st == 2 and got == 25, "stacks")
+assert(FP.ParseMoney("1g20s5c") == 12005 and FP.ParseMoney("1po 20pa") == 12000 and FP.ParseMoney("2.5") == 25000 and FP.ParseMoney("35s") == 3500)
+print(FP.Money(12005), FP.Money(-500, true), FP.Money(0))
+
+-- === v1.1 : couture (fabriquer l'intermédiaire), Informant, enchantement ===
+items[4306] = {"Etoffe de soie",1,150}; items[4305] = {"Rouleau de soie",1,600}; items[4291] = {"Fil de soie",1,125}
+items[4320] = {"Bottes en soie",2,1000}; items[10940] = {"Poussière étrange",1,0}
+Informant = { getItemVendorInfo = function(link) if link:find("4291") then return true, false, 500, 125, 1, 20 end return false end }
+local bolt = { name="Rouleau de soie", item=4305, made=1, r={ {4306,4,"Etoffe de soie"} } }
+local boots = { name="Bottes en soie", item=4320, made=1, r={ {4305,2,"Rouleau de soie"}, {4291,1,"Fil de soie"} } }
+local ench = { name="Enchanter bottes - Endurance", enchant=true, made=1, r={ {10940,5,"Poussière étrange"} } }
+FP.db.recipes[FP.CharKey()].Couture = { [bolt.name]=bolt, [boots.name]=boots }
+FP.db.recipes[FP.CharKey()].Enchantement = { [ench.name]=ench }
+FP.Prices.Invalidate()
+local d = FP.db.prices[FP.RealmKey()]
+d.min[4306]=500; d.list[4306]={500,40}       -- étoffe 5pa
+d.min[4305]=5000; d.list[4305]={5000,10}     -- rouleau 50pa à l'HV (fabriqué = 20pa)
+d.min[4320]=30000; d.num[4320]=3             -- bottes 3po
+d.min[10940]=300; d.list[10940]={300,50}     -- poussière 3pa
+local ob = FP.Prices.Evaluate(boots, 1)
+print("bottes", ob.cost, ob.reag[1].src, ob.reag[2].src, ob.reag[2].unit, ob.profit)
+assert(ob.reag[1].src == "craft" and ob.reag[1].unit == 2000, "craft unit")
+assert(ob.reag[2].src == "vendor" and ob.reag[2].unit == 500, "informant")
+assert(ob.cost == 2*2000 + 500, "boots cost")
+assert(ob.net == 29999 - 1500 and ob.profit == ob.net - 4500, "boots profit")
+local oe = FP.Prices.Evaluate(ench, 2)
+assert(oe.cost == 3000 and oe.net == nil and oe.profit == nil, "enchant w/o price")
+FP.Prices.SetManualPrice(ench, 10000)
+oe = FP.Prices.Evaluate(ench, 2)
+assert(oe.net == 20000 and oe.fee == 0 and oe.profit == 17000, "enchant manual")
+-- prix fixé sur un objet : taxe appliquée
+FP.Prices.SetManualPrice(boots, 40000)
+ob = FP.Prices.Evaluate(boots, 1); assert(ob.sellSrc == "manual" and ob.net == 38000, "manual item")
+print("TOUS LES TESTS OK")

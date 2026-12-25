@@ -1,0 +1,13 @@
+{
+  "name": "forgeprofit-tests",
+  "private": true,
+  "description": "Vérification hors jeu de l'addon ForgeProfit (syntaxe Lua 5.1 + tests de calcul avec une API WoW simulée)",
+  "scripts": {
+    "check": "node check.js ../ForgeProfit/*.lua",
+    "test": "cd .. && node tests/run.js tests/test.lua"
+  },
+  "dependencies": {
+    "fengari": "0.1.4",
+    "luaparse": "0.3.1"
+  }
+}

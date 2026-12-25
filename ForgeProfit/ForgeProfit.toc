@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: |cffff9933Forge|r|cffffd100Profit|r
+## Notes: Rentabilité des métiers : coût des composants à l'HV, revente, taxe et bénéfice pour chaque plan connu.
+## Notes-frFR: Rentabilité des métiers : coût des composants à l'HV, revente, taxe et bénéfice pour chaque plan connu.
+## Author: Olivier
+## Version: 1.1.0
+## SavedVariables: ForgeProfitDB
+## Category: Professions
+## Category-frFR: Métiers
+
+Core.lua
+Recipes.lua
+Prices.lua
+UI.lua

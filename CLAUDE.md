@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Projet
+
+Addons pour **World of Warcraft Forever** (produit Battle.net `wowf`, client 1.60.x). Le contenu est Vanilla, mais il tourne sur un client moderne. L'utilisateur est francophone et joue en client frFR : réponses, commentaires et textes d'interface sont en **français**.
+
+Pour l'instant, un seul addon : **ForgeProfit**. Il calcule la rentabilité des métiers (coût des composants à l'HV ou chez un marchand, comparé au prix de revente moins la taxe) pour toutes les recettes connues du personnage.
+
+## Commandes
+
+```bash
+./deploy.sh                      # copie ForgeProfit/*.toc + *.lua dans le dossier AddOns du jeu, puis /reload en jeu
+cd tests && npm install          # une fois (luaparse + fengari)
+cd tests && npm run check        # vérification syntaxique Lua 5.1 de tous les fichiers de l'addon
+cd tests && npm test             # tests de calcul (Prices.lua) avec une API WoW simulée
+```
+
+`tests/test.lua` charge `Core.lua` et `Prices.lua` dans un faux environnement WoW (`CreateFrame`, `GetItemInfo`, `wipe`…), puis vérifie les montants exacts en cuivre avec `assert`. Il n'y a pas d'exécution test par test : ajoute tes cas à la fin du fichier. `UI.lua` et `Recipes.lua` ne sont pas testables hors du jeu. Seul l'utilisateur peut les valider en jeu ; les erreurs arrivent via Swatter/BugSack, qu'il colle dans la conversation.
+
+Dossier du jeu : `/mnt/d/Battle.net/World of Warcraft/_forever_/` (WSL). On peut lire les addons installés dans `Interface/AddOns/`. Les SavedVariables sont dans `WTF/Account/*/SavedVariables/ForgeProfit.lua`, à lire pour déboguer les données réellement enregistrées.
+
+## Particularités de l'API Forever (vérifiées, ne pas supposer Classic Era)
+
+- TOC : `## Interface: 16001`.
+- **HV = API retail `C_AuctionHouse`**. Le scan complet `ReplicateItems()` puis `REPLICATE_ITEM_LIST_UPDATE` est limité à une fois toutes les 15 min **pour tous les addons ensemble**. Fenêtre : `AuctionHouseFrame`. `QueryAuctionItems` n'est pas utilisable.
+- **Métiers** : l'ancienne API `GetNumTradeSkills`/`GetTradeSkill*` (`TradeSkillFrame`) cohabite avec la nouvelle `C_TradeSkillUI` (`ProfessionsFrame`, utilisée par l'Enchantement). Il peut aussi y avoir l'ancienne API `GetCraft*` (`CraftFrame`).
+- Certains événements Classic **n'existent pas** : par exemple `TRADE_SKILL_UPDATE` provoque une erreur au `RegisterEvent`. Enregistre donc toujours les événements via `FP.On`, qui les entoure de `pcall`.
+- Marchand : `C_MerchantFrame.GetItemInfo(i)` renvoie une table.
+- Pour savoir quelle API existe, la meilleure source est le code des addons natifs Forever installés : **OneForAll** (`AHScan.lua`, `UI/ProfessionRecipes.lua`, `UI/AHTab.lua`) et le portage Forever d'**Auctioneer** (`Auc-Advanced/CoreScan.lua`). Lis-les avant d'utiliser une API dont tu n'es pas sûr.
+
+## Architecture de ForgeProfit
+
+Les quatre fichiers partagent la table d'addon `FP` (le `...` du chunk, aussi exposée en global `ForgeProfit`). L'ordre de chargement du `.toc` compte.
+
+- **Core.lua** : `FP.On(event, fn)`, un bus d'événements unique dont chaque gestionnaire est sous `pcall`. On y trouve aussi les utilitaires (`FP.Money` pour l'affichage en cuivre avec icônes, `FP.ParseMoney`, `FP.ItemInfo`, `FP.ItemCount` pour sacs + banque), l'initialisation de `ForgeProfitDB` sur `ADDON_LOADED` et les commandes `/fp`.
+- **Recipes.lua** : lit la fenêtre de métier ouverte. La nouvelle API passe d'abord, puis l'ancienne, puis `Craft`. Les recettes vont dans `FP.db.recipes[perso-royaume][métier][nom]` = `{ item, made, r = {{itemID, qté, nom}...}, enchant? }`. Une recette sans objet produit est un **enchantement**, vendu comme un service. Les lectures sont regroupées et limitées, car les événements de métier arrivent à chaque objet fabriqué.
+- **Prices.lua** :
+  - Le scan HV est lu par lots de 1000 ventes par image. Les scans lancés par Auctioneer ou OneForAll sont relus aussi.
+  - Il stocke `FP.db.prices[royaume-faction]` = `{ min, num, list }`, où `list` contient les ventes les moins chères au format plat `{prix/u, qté, ...}`, uniquement pour les objets utilisés par une recette.
+  - `P.Evaluate(recette, qté)` est le point central du calcul. Le coût d'un composant est le moins cher de trois sources :
+    - les ventes HV, parcourues de la moins chère à la plus chère ;
+    - le marchand : prix appris en ouvrant un marchand, ou saisi avec `/fp prix`, sinon la base de l'addon **Informant** (`Informant.getItemVendorInfo`) ;
+    - la **fabrication** avec une autre recette du personnage, calculée récursivement par `craftUnit`, sur 3 niveaux au maximum, avec une protection contre les cycles.
+  - Côté vente : `FP.db.manualSell[nom]` (« Prix fixé ») est prioritaire sur le prix HV. La taxe HV ne s'applique pas aux enchantements.
+  - `P.Invalidate()` doit être appelé quand les recettes changent : il vide le cache des producteurs et celui d'Informant.
+- **UI.lua** : la fenêtre `/fp` contient une liste triable (un métier ou « Tous les métiers ») et un détail (composants, liste de courses dans la bulle d'info, quantité, prix fixé). Des boutons s'accrochent à `AuctionHouseFrame`, `TradeSkillFrame`, `ProfessionsFrame` et `CraftFrame`. Les achats restent manuels : un clic lance seulement la recherche dans la barre de l'HV, car Blizzard bloque l'achat automatique.
+
+Tous les montants sont en **cuivre**. Les prix unitaires peuvent être fractionnaires, et seul l'affichage arrondit.

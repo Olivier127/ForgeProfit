@@ -1,0 +1,73 @@
+# ForgeProfit
+
+Addon **World of Warcraft Forever** qui calcule la rentabilité de tes métiers. Pour chaque recette que ton personnage connaît, il compare le coût des composants (Hôtel des ventes, marchand ou fabrication maison) au prix de revente à l'HV, taxe déduite, et te donne le **bénéfice**.
+
+Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie… et Enchantement, vendu comme un service.
+
+## Fonctionnalités
+
+- **Mémorisation automatique des recettes** : il suffit d'ouvrir la fenêtre de chaque métier. L'addon lit l'ancienne et la nouvelle fenêtre de métier de Forever.
+- **Scan complet de l'HV** en un clic. Il lit aussi les scans lancés par Auctioneer ou OneForAll.
+- **Coût réaliste des composants** :
+  - les ventes HV sont prises de la moins chère à la plus chère pour la quantité demandée ;
+  - le prix d'un marchand est utilisé quand il est moins cher : appris en ouvrant le marchand, saisi à la main, ou tiré de la base d'**Informant** s'il est installé ;
+  - **fabriquer ou acheter** : si un composant revient moins cher à fabriquer avec une de tes recettes (rouleaux d'étoffe, cuir traité…), c'est ce coût qui est retenu.
+- **Revente** au prix le plus bas des concurrents moins 1 pc, moins la **taxe HV** de 5 % (réglable). Le nombre de ventes concurrentes est affiché.
+- **Tableau trié** par bénéfice, coût, marge… pour un métier ou pour **tous les métiers**, avec un filtre « rentables seulement ».
+- **Détail d'une recette** :
+  - quantité à fabriquer ;
+  - composants déjà en sac et en banque ;
+  - ce qu'il reste à acheter ;
+  - **liste de courses** lot par lot dans la bulle d'info.
+  
+  Un clic sur un composant lance sa recherche à l'HV.
+- **Prix fixé** : ton tarif pour un enchantement, ou un prix de revente pour un objet absent de l'HV.
+
+> Les achats restent manuels. Blizzard interdit aux addons d'acheter automatiquement, donc ForgeProfit prépare la recherche et c'est toi qui cliques sur « Acheter ».
+
+## Installation
+
+1. Copie le dossier `ForgeProfit/` dans `World of Warcraft\_forever_\Interface\AddOns\`.
+2. Relance le jeu ou tape `/reload`, puis vérifie que ForgeProfit est coché dans la liste des addons.
+
+Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter dans le script.
+
+## Utilisation
+
+1. Ouvre la fenêtre de chacun de tes métiers une fois : le chat confirme les recettes mémorisées.
+2. À l'Hôtel des ventes, clique sur **ForgeProfit** à droite de la fenêtre de l'HV, ou tape `/fp` puis **Scanner l'HV**. Blizzard autorise un scan complet toutes les 15 minutes, pour tous les addons ensemble.
+3. Tape `/fp` pour voir le classement. Clic gauche sur une recette pour le détail, clic droit pour la chercher à l'HV.
+
+### Commandes
+
+| Commande | Effet |
+|---|---|
+| `/fp` | ouvre / ferme la fenêtre |
+| `/fp scan` | scan complet de l'HV (HV ouvert) |
+| `/fp taxe 5` | taxe de l'HV en % |
+| `/fp prix [objet] 25s` | prix marchand d'un composant (`aucun` pour l'effacer) |
+| `/fp oublier [métier]` | efface les recettes mémorisées d'un métier |
+
+Les montants s'écrivent `1g20s5c`, `1po 20pa`, `35s` ou `2.5` (= 2 po 50).
+
+## Limites connues
+
+- Le dépôt de mise en vente n'est pas compté : il est rendu si l'objet se vend.
+- Les prix sont ceux du dernier scan. Pense à rescanner avant une grosse session.
+- Les objets à suffixe aléatoire (« … de l'Aigle ») partagent un seul prix par objet.
+
+## Développement
+
+```
+ForgeProfit/    l'addon (Core, Recipes, Prices, UI)
+tests/          vérification hors jeu (Node.js)
+deploy.sh       copie vers le dossier AddOns du jeu
+```
+
+```bash
+cd tests && npm install
+npm run check   # syntaxe Lua 5.1
+npm test        # tests des calculs avec une API WoW simulée
+```
+
+Client ciblé : WoW Forever, interface `16001`. L'HV utilise l'API retail `C_AuctionHouse` ; les métiers utilisent `GetTradeSkill*`, `GetCraft*` et `C_TradeSkillUI`. Voir `CLAUDE.md` pour l'architecture.
