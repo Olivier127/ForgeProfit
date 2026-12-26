@@ -256,6 +256,13 @@ local function reagTooltip(self)
       GameTooltip:AddLine("/fp prix [objet] 25s", 0.7, 0.7, 0.7)
     end
   end
+  -- fraîcheur des prix de cet objet, par HV d'achat
+  for _, side in ipairs(FP.Prices.BuySides()) do
+    local t, how = FP.Prices.PriceAge(e.id, side)
+    if t then
+      GameTooltip:AddLine(string.format("Prix %s : %s (%s)", FP.AHName(side), FP.Ago(t), how), 0.6, 0.6, 0.6)
+    end
+  end
   GameTooltip:AddLine("Clic : chercher à l'HV", 0.6, 0.6, 0.6)
   GameTooltip:Show()
 end
@@ -461,6 +468,7 @@ local function updateScan()
       parts[#parts + 1] = short .. " " .. (ds and FP.Ago(ds.t) or "|cffff8000jamais|r")
     end
     txt = "Scan : " .. table.concat(parts, "  •  ")
+    if FP.Live and FP.Live.count > 0 then txt = txt .. string.format("  •  |cff66ccffdirect : %d|r", FP.Live.count) end
   end
   frame.status:SetText(txt)
   local ahOpen = AuctionHouseFrame and AuctionHouseFrame:IsShown()
@@ -728,6 +736,7 @@ local function queueRefresh()
   queued = true
   C_Timer.After(0.5, function() queued = false; UI.Refresh() end)
 end
+UI.QueueRefresh = queueRefresh
 FP.On("GET_ITEM_INFO_RECEIVED", queueRefresh)
 FP.On("BAG_UPDATE_DELAYED", queueRefresh)
 FP.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(0.1, updateScan) end)

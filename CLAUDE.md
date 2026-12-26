@@ -17,7 +17,7 @@ cd tests && npm run check        # vérification syntaxique Lua 5.1 de tous les 
 cd tests && npm test             # tests de calcul (Prices.lua) avec une API WoW simulée
 ```
 
-`tests/test.lua` charge `Core.lua` et `Prices.lua` dans un faux environnement WoW (`CreateFrame`, `GetItemInfo`, `wipe`…), puis vérifie les montants exacts en cuivre avec `assert`. Il n'y a pas d'exécution test par test : ajoute tes cas à la fin du fichier. `UI.lua` et `Recipes.lua` ne sont pas testables hors du jeu. Seul l'utilisateur peut les valider en jeu ; les erreurs arrivent via Swatter/BugSack, qu'il colle dans la conversation.
+`tests/test.lua` charge `Core.lua`, `Prices.lua` et `Live.lua` dans un faux environnement WoW (`CreateFrame`, `GetItemInfo`, `wipe`, `C_AuctionHouse`…), puis vérifie les montants exacts en cuivre avec `assert`. Le faux `CreateFrame` garde les scripts `OnEvent` : `fire("EVENEMENT", ...)` simule un événement du jeu. Il n'y a pas d'exécution test par test : ajoute tes cas à la fin du fichier. `UI.lua` et `Recipes.lua` ne sont pas testables hors du jeu. Seul l'utilisateur peut les valider en jeu ; les erreurs arrivent via Swatter/BugSack, qu'il colle dans la conversation.
 
 Dossier du jeu : `/mnt/d/Battle.net/World of Warcraft/_forever_/` (WSL). On peut lire les addons installés dans `Interface/AddOns/`. Les SavedVariables sont dans `WTF/Account/*/SavedVariables/ForgeProfit.lua`, à lire pour déboguer les données réellement enregistrées.
 
@@ -32,7 +32,7 @@ Dossier du jeu : `/mnt/d/Battle.net/World of Warcraft/_forever_/` (WSL). On peut
 
 ## Architecture de ForgeProfit
 
-Les quatre fichiers partagent la table d'addon `FP` (le `...` du chunk, aussi exposée en global `ForgeProfit`). L'ordre de chargement du `.toc` compte.
+Les cinq fichiers partagent la table d'addon `FP` (le `...` du chunk, aussi exposée en global `ForgeProfit`). L'ordre de chargement du `.toc` compte.
 
 - **Core.lua** : `FP.On(event, fn)`, un bus d'événements unique dont chaque gestionnaire est sous `pcall`. On y trouve aussi les utilitaires (`FP.Money` pour l'affichage en cuivre avec icônes, `FP.ParseMoney`, `FP.ItemInfo`, `FP.ItemCount` pour sacs + banque), l'initialisation de `ForgeProfitDB` sur `ADDON_LOADED` et les commandes `/fp`.
 - **Recipes.lua** : lit la fenêtre de métier ouverte. La nouvelle API passe d'abord, puis l'ancienne, puis `Craft`. Les recettes vont dans `FP.db.recipes[perso-royaume][métier][nom]` = `{ item, made, r = {{itemID, qté, nom}...}, enchant? }`. Une recette sans objet produit est un **enchantement**, vendu comme un service. Les lectures sont regroupées et limitées, car les événements de métier arrivent à chaque objet fabriqué.
@@ -48,6 +48,10 @@ Les quatre fichiers partagent la table d'addon `FP` (le `...` du chunk, aussi ex
     - la **fabrication** avec une autre recette du personnage, calculée récursivement par `craftUnit`, sur 3 niveaux au maximum, avec une protection contre les cycles.
   - Côté vente : `FP.db.manualSell[nom]` (« Prix fixé ») est prioritaire sur le prix HV. La taxe HV ne s'applique pas aux enchantements.
   - `P.Invalidate()` doit être appelé quand les recettes changent : il vide le cache des producteurs et celui d'Informant.
+- **Live.lua** : met les prix à jour pendant que le joueur consulte l'HV, sans scan complet.
+  - Liste de résultats d'une recherche : `GetBrowseResults` ne donne qu'un `minPrice` par objet. Pour un objet empilable, on ne sait pas si c'est un prix unitaire ou celui d'un lot : la règle est apprise par calibrage au premier clic, puis gardée dans `FP.db.browseMode` (`unit` / `lot`).
+  - Ventes détaillées d'un objet (`ITEM_SEARCH_RESULTS_*`) : `buyoutAmount` est le prix **du lot entier**, `quantity` sa taille.
+  - Les mises à jour vont dans le même stockage que le scan, avec `d.seen[id]` = heure de la mise à jour.
 - **UI.lua** : la fenêtre `/fp` contient une liste triable (un métier ou « Tous les métiers ») et un détail (composants, liste de courses dans la bulle d'info, quantité, prix fixé). Des boutons s'accrochent à `AuctionHouseFrame`, `TradeSkillFrame`, `ProfessionsFrame` et `CraftFrame`. Les achats restent manuels : un clic lance seulement la recherche dans la barre de l'HV, car Blizzard bloque l'achat automatique.
 
 Tous les montants sont en **cuivre**. Les prix unitaires peuvent être fractionnaires, et seul l'affichage arrondit.

@@ -1,7 +1,7 @@
 -- ForgeProfit : coeur (base de données, utilitaires, événements, commandes)
 local ADDON, FP = ...
 _G.ForgeProfit = FP
-FP.VERSION = "1.3.0"
+FP.VERSION = "1.4.0"
 
 local DEFAULT_SETTINGS = {
   ahCut = 0.05,         -- taxe de l'HV de faction prélevée sur la vente
@@ -10,6 +10,7 @@ local DEFAULT_SETTINGS = {
   sellAH = "best",      -- où revendre : "home", "neutral" ou "best" (l'HV qui rapporte le plus net, par recette)
   undercut = 1,    -- cuivre retiré au prix le plus bas pour passer devant
   onlyProfit = false,
+  live = true,          -- met à jour les prix pendant les recherches à l'HV (sans scan complet)
 }
 
 -- Événements --------------------------------------------------------------------------------------------------------
@@ -197,6 +198,7 @@ local function help()
   print("  |cffffd100/fp taxe neutre 15|r : taxe des HV neutres en % (défaut 15)")
   print("  |cffffd100/fp prix [objet] 25s|r : prix marchand d'un composant (lien ou ID ; « aucun » pour effacer)")
   print("  |cffffd100/fp oublier [métier]|r : efface les recettes mémorisées d'un métier")
+  print("  |cffffd100/fp direct on|off|test|r : mise à jour des prix pendant tes recherches à l'HV")
 end
 
 SLASH_FORGEPROFIT1 = "/fp"
@@ -235,6 +237,14 @@ SlashCmdList.FORGEPROFIT = function(msg)
       FP.Print("prix marchand de", select(2, FP.ItemInfo(id)) or id, ":", FP.Money(c))
     end
     FP.UI.Refresh()
+  elseif cmd == "direct" then
+    local a = rest:lower()
+    if a == "on" or a == "off" then
+      FP.db.settings.live = (a == "on")
+      FP.Print("mise à jour en direct " .. (a == "on" and "activée" or "désactivée") .. ".")
+    else
+      FP.Live.Debug()
+    end
   elseif cmd == "oublier" then
     local t = FP.CharRecipes()
     if t[rest] then t[rest] = nil; FP.Print("recettes oubliées :", rest); FP.UI.Refresh()

@@ -8,6 +8,10 @@ Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie
 
 - **Mémorisation automatique des recettes** : il suffit d'ouvrir la fenêtre de chaque métier. L'addon lit l'ancienne et la nouvelle fenêtre de métier de Forever.
 - **Scan complet de l'HV** en un clic. Il lit aussi les scans lancés par Auctioneer ou OneForAll.
+- **Prix mis à jour pendant tes recherches**, sans scan : quand tu cherches à l'HV (« Métal & pierre », « Tissu »…) ou cliques sur un objet, les prix affichés sont enregistrés aussitôt.
+  - Un clic sur un objet lit toutes ses ventes : prix et quantités exacts.
+  - Pour lire directement les prix de la liste, l'addon se calibre au premier clic sur un objet vendu par lots.
+  - Les bulles d'info des composants indiquent la date de chaque prix et sa provenance (scan ou recherche).
 - **Coût réaliste des composants** :
   - les ventes HV sont prises de la moins chère à la plus chère pour la quantité demandée ;
   - le prix d'un marchand est utilisé quand il est moins cher : appris en ouvrant le marchand, saisi à la main, ou tiré de la base d'**Informant** s'il est installé ;
@@ -57,6 +61,8 @@ Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter
 | `/fp taxe neutre 15` | taxe des HV neutres en % (défaut 15) |
 | `/fp prix [objet] 25s` | prix marchand d'un composant (`aucun` pour l'effacer) |
 | `/fp oublier [métier]` | efface les recettes mémorisées d'un métier |
+| `/fp direct on` / `off` | active / désactive la mise à jour des prix pendant les recherches |
+| `/fp direct test` | diagnostic de la lecture en direct (HV ouvert, après une recherche) |
 
 Les montants s'écrivent `1g20s5c`, `1po 20pa`, `35s` ou `2.5` (= 2 po 50).
 

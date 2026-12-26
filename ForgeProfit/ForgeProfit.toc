@@ -3,7 +3,7 @@
 ## Notes: Rentabilité des métiers : coût des composants à l'HV, revente, taxe et bénéfice pour chaque plan connu.
 ## Notes-frFR: Rentabilité des métiers : coût des composants à l'HV, revente, taxe et bénéfice pour chaque plan connu.
 ## Author: Olivier
-## Version: 1.3.0
+## Version: 1.4.0
 ## SavedVariables: ForgeProfitDB
 ## Category: Professions
 ## Category-frFR: Métiers
@@ -11,4 +11,5 @@
 Core.lua
 Recipes.lua
 Prices.lua
+Live.lua
 UI.lua

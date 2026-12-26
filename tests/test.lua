@@ -1,7 +1,14 @@
 -- faux environnement WoW minimal
 function wipe(t) for k in pairs(t) do t[k]=nil end return t end
 local frames = {}
-function CreateFrame() local f = {} setmetatable(f,{__index=function() return function() end end}) return f end
+-- les cadres retiennent leur script OnEvent : fire(événement, ...) simule le jeu
+function CreateFrame()
+  local f = {}
+  f.SetScript = function(self, what, fn) if what == "OnEvent" then frames[#frames + 1] = fn end end
+  setmetatable(f, { __index = function() return function() end end })
+  return f
+end
+function fire(event, ...) for _, fn in ipairs(frames) do fn(nil, event, ...) end end
 C_Timer = { After = function(_, fn) fn() end }
 function time() return 1000000 end
 function GetTime() return 0 end
@@ -18,7 +25,7 @@ function print(...) io.write(table.concat({...}," "),"\n") end
 local FP = {}
 local function load(f) local chunk = assert(loadfile(f)); chunk("ForgeProfit", FP) end
 local dir = "ForgeProfit/" -- lancé depuis la racine du dépôt
-load(dir.."Core.lua"); load(dir.."Prices.lua")
+load(dir.."Core.lua"); load(dir.."Prices.lua"); load(dir.."Live.lua")
 FP.UI = { Refresh=function() end }
 ForgeProfitDB = nil
 -- simule ADDON_LOADED
@@ -124,4 +131,45 @@ FP.db.prices[FP.AHKey("neutral")].min[7935] = nil
 ob3 = FP.Prices.Evaluate(helm, 1)
 assert(ob3.sellAH == "home" and #ob3.quotes == 1, "one quote")
 FP.db.settings.buyAH, FP.db.settings.sellAH = nil, nil
+-- === v1.4 : prix mis à jour pendant les recherches à l'HV ===
+FP.UI.QueueRefresh = function() end
+FP.db.browseMode = nil
+local home = FP.Prices.Data("home")
+items[3860][4] = 20 -- pile max des barres de mithril (8e retour de GetItemInfo)
+function GetItemInfo(id) local i = items[id]; if i then return i[1], "|Hitem:"..id.."|h["..i[1].."]|h", i[2], nil,nil,nil,nil, i[4] or 1, nil,nil, i[3] end end
+local browse = { { itemKey={itemID=3860}, minPrice=9000 }, { itemKey={itemID=7935}, minPrice=70000 } }
+local search = { {buyoutAmount=180000, quantity=20}, {buyoutAmount=47500, quantity=5}, {buyoutAmount=1000, quantity=10, containsOwnerItem=true} }
+C_AuctionHouse = {
+  GetBrowseResults = function() return browse end,
+  GetNumItemSearchResults = function() return #search end,
+  HasFullItemSearchResults = function() return true end,
+  GetItemSearchResultInfo = function(_, i) return search[i] end,
+}
+-- 1) recherche « Métal & pierre » : le heaume (non empilable) est mis à jour, les barres attendent le calibrage
+fire("AUCTION_HOUSE_SHOW")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(home.min[7935] == 70000 and home.seen[7935], "browse helm")
+assert(home.min[3860] == 10000, "bars untouched before calibration")
+-- 2) clic sur les barres : ventes détaillées (la nôtre ignorée), calibrage « prix unitaire »
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 3860 })
+assert(FP.db.browseMode == "unit", "calibrated unit")
+assert(home.min[3860] == 9000 and home.num[3860] == 2, "item search min")
+assert(home.list[3860][1] == 9000 and home.list[3860][2] == 20 and home.list[3860][3] == 9500, "item search list")
+-- 3) nouvelle recherche : les barres ont baissé à 85pa, la liste est maintenant lue directement
+browse[1].minPrice = 8500
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(home.min[3860] == 8500 and home.list[3860][1] == 8500 and home.list[3860][3] == 9000, "browse after calibration")
+-- 4) le minimum remonte (les ventes à 85 et 90pa sont parties) : elles sont retirées
+browse[1].minPrice = 9500
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(home.list[3860][1] == 9500, "sold listings dropped")
+-- 5) calibrage « prix du lot »
+FP.db.browseMode = nil
+browse[1].minPrice = 47500
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 3860 })
+assert(FP.db.browseMode == "lot", "calibrated lot")
+assert(FP.Live.count >= 2, "live count")
+local t, how = FP.Prices.PriceAge(3860, "home")
+assert(t == time() and how == "recherche", "price age")
 print("TOUS LES TESTS OK")

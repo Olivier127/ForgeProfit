@@ -12,6 +12,13 @@ function P.Data(side)
   return FP.db and FP.db.prices[FP.AHKey(side or "home")] or nil
 end
 
+-- date du prix connu d'un objet sur un HV : mise à jour en direct (recherche) ou dernier scan complet
+function P.PriceAge(id, side)
+  local d = P.Data(side)
+  if not d then return nil end
+  return d.seen and d.seen[id] or d.t, d.seen and d.seen[id] and "recherche" or "scan"
+end
+
 -- HV où l'on achète les composants (réglage « Achat ») et où l'on revend (réglage « Vente »)
 local SIDES = { home = { "home" }, neutral = { "neutral" }, best = { "home", "neutral" } }
 function P.BuySides() return SIDES[FP.db.settings.buyAH] or SIDES.best end
