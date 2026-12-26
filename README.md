@@ -12,7 +12,15 @@ Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie
   - les ventes HV sont prises de la moins chère à la plus chère pour la quantité demandée ;
   - le prix d'un marchand est utilisé quand il est moins cher : appris en ouvrant le marchand, saisi à la main, ou tiré de la base d'**Informant** s'il est installé ;
   - **fabriquer ou acheter** : si un composant revient moins cher à fabriquer avec une de tes recettes (rouleaux d'étoffe, cuir traité…), c'est ce coût qui est retenu.
-- **Revente** au prix le plus bas des concurrents moins 1 pc, moins la **taxe HV** de 5 % (réglable). Le nombre de ventes concurrentes est affiché.
+- **Revente** au prix le plus bas des concurrents moins 1 pc, moins la **taxe HV** (5 % à l'HV de faction, 15 % à l'HV neutre, réglables). Le nombre de ventes concurrentes est affiché.
+- **Trois HV distincts** : chaque royaume a l'HV de l'Alliance, celui de la Horde et l'HV **neutre** des gobelins (Baie-du-Butin, Gadgetzan, Long-guet). Les prix sont enregistrés séparément selon l'HV où tu scannes.
+- **Meilleur endroit automatiquement** (réglage par défaut) :
+  - chaque composant est acheté là où il est le moins cher (ventes des 2 HV, marchand ou fabrication) ;
+  - pour chaque recette, l'addon choisit l'HV de revente qui rapporte le plus **après taxe**, en comparant 5 % et 15 % ;
+  - la colonne **« Vendre à »** l'indique, et le détail compare le net des deux HV.
+
+  Tu peux aussi imposer un HV précis avec les boutons **Achat** et **Vente**.
+- **Bandeau « Meilleur craft »** en tête de liste : la recette la plus rentable, avec où acheter et où vendre. Un clic ouvre son détail.
 - **Tableau trié** par bénéfice, coût, marge… pour un métier ou pour **tous les métiers**, avec un filtre « rentables seulement ».
 - **Détail d'une recette** :
   - quantité à fabriquer ;
@@ -35,8 +43,9 @@ Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter
 ## Utilisation
 
 1. Ouvre la fenêtre de chacun de tes métiers une fois : le chat confirme les recettes mémorisées.
-2. À l'Hôtel des ventes, clique sur **ForgeProfit** à droite de la fenêtre de l'HV, ou tape `/fp` puis **Scanner l'HV**. Blizzard autorise un scan complet toutes les 15 minutes, pour tous les addons ensemble.
-3. Tape `/fp` pour voir le classement. Clic gauche sur une recette pour le détail, clic droit pour la chercher à l'HV.
+2. À l'Hôtel des ventes, clique sur **ForgeProfit** à droite de la fenêtre de l'HV, ou tape `/fp` puis **Scanner l'HV**. Blizzard autorise un scan complet toutes les 15 minutes, pour tous les addons ensemble. Pour comparer, scanne aussi un HV neutre (Baie-du-Butin, Gadgetzan ou Long-guet).
+3. Par défaut, l'addon choisit seul les meilleurs HV d'achat et de vente. Les boutons **Achat** et **Vente** de la fenêtre `/fp` permettent d'imposer un HV.
+4. Tape `/fp` pour voir le classement. Clic gauche sur une recette pour le détail, clic droit pour la chercher à l'HV.
 
 ### Commandes
 
@@ -44,7 +53,8 @@ Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter
 |---|---|
 | `/fp` | ouvre / ferme la fenêtre |
 | `/fp scan` | scan complet de l'HV (HV ouvert) |
-| `/fp taxe 5` | taxe de l'HV en % |
+| `/fp taxe 5` | taxe de l'HV de faction en % (défaut 5) |
+| `/fp taxe neutre 15` | taxe des HV neutres en % (défaut 15) |
 | `/fp prix [objet] 25s` | prix marchand d'un composant (`aucun` pour l'effacer) |
 | `/fp oublier [métier]` | efface les recettes mémorisées d'un métier |
 

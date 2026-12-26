@@ -83,4 +83,45 @@ assert(oe.net == 20000 and oe.fee == 0 and oe.profit == 17000, "enchant manual")
 -- prix fixé sur un objet : taxe appliquée
 FP.Prices.SetManualPrice(boots, 40000)
 ob = FP.Prices.Evaluate(boots, 1); assert(ob.sellSrc == "manual" and ob.net == 38000, "manual item")
+
+-- === v1.2 : trois HV (faction / neutre) ===
+FP.db.manualSell = {}
+local helm = r
+-- HV neutre : mithril moins cher (90pa x10), heaume plus cher (12po)
+FP.db.prices[FP.AHKey("neutral")] = { t = 999500, total = 3,
+  min = { [3860]=9000, [7935]=120000 }, num = { [7935]=1 },
+  list = { [3860]={9000,10}, [7935]={120000,1} } }
+assert(FP.AHKey("neutral"):find("%-Neutral$") and FP.AHKey("home"):find("%-Alliance$"), "keys")
+-- achat et vente à l'HV de faction : inchangé
+FP.db.settings.buyAH, FP.db.settings.sellAH = "home", "home"
+local oh = FP.Prices.Evaluate(helm, 1)
+assert(oh.cost == 193000 and oh.sellAH == "home" and oh.fee == 4000, "home unchanged")
+-- achat HV neutre seul : 10 à 90pa puis 6 au dernier prix (manque) => short
+FP.db.settings.buyAH = "neutral"
+local on = FP.Prices.Evaluate(helm, 1)
+assert(on.reag[1].where == "neutral" and on.reag[1].short == true and on.reag[1].total == 16*9000, "neutral buy")
+-- achat sur les 2 HV : 10 à 90pa (neutre) + 5 à 1po + 1 à 1po20 (faction)
+FP.db.settings.buyAH = "best"
+local ob2 = FP.Prices.Evaluate(helm, 1)
+assert(ob2.reag[1].total == 10*9000 + 5*10000 + 1*12000 and ob2.reag[1].where == "both", "best buy "..ob2.reag[1].total)
+local st2 = FP.Prices.Stacks(3860, 16)
+assert(st2[1][3] == "neutral" and st2[2][3] == "home" and #st2 == 3, "stacks sides")
+-- revente HV neutre : 12po - 1pc, taxe 15 %
+FP.db.settings.buyAH, FP.db.settings.sellAH = "home", "neutral"
+local os = FP.Prices.Evaluate(helm, 1)
+assert(os.sellAH == "neutral" and os.gross == 119999 and os.fee == math.floor(119999*0.15+0.5), "neutral sell")
+-- === v1.3 : vente au meilleur HV, par recette ===
+FP.db.settings.buyAH, FP.db.settings.sellAH = "home", "best"
+local ob3 = FP.Prices.Evaluate(helm, 1)
+-- faction : 79999 - 5 % = 75999 ; neutre : 119999 - 15 % = 101999 => neutre
+assert(ob3.sellAH == "neutral" and ob3.net == 119999 - 18000 and #ob3.quotes == 2, "best sell neutral "..tostring(ob3.net))
+-- si l'écart ne couvre pas la taxe, on reste à l'HV de faction : neutre à 8po20 -> 82000*0.85 = 69700 < 75999
+FP.db.prices[FP.AHKey("neutral")].min[7935] = 82001
+ob3 = FP.Prices.Evaluate(helm, 1)
+assert(ob3.sellAH == "home" and ob3.net == 75999, "best sell home")
+-- objet absent d'un des HV : on garde l'autre
+FP.db.prices[FP.AHKey("neutral")].min[7935] = nil
+ob3 = FP.Prices.Evaluate(helm, 1)
+assert(ob3.sellAH == "home" and #ob3.quotes == 1, "one quote")
+FP.db.settings.buyAH, FP.db.settings.sellAH = nil, nil
 print("TOUS LES TESTS OK")

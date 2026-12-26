@@ -5,17 +5,18 @@ FP.UI = UI
 
 local ROW_H, LIST_ROWS = 18, 14
 local LIST_H = ROW_H * LIST_ROWS
-local LIST_TOP = 80
+local LIST_TOP = 128
 local MAX_REAG = 6
 local REAG_H = 16
 
 local COLS = {
-  { k = "name",   t = "Recette",       w = 240, j = "LEFT" },
-  { k = "cost",   t = "Coût",          w = 95 },
-  { k = "sell",   t = "Revente nette", w = 95 },
-  { k = "profit", t = "Bénéfice",      w = 95 },
-  { k = "margin", t = "Marge",         w = 55 },
-  { k = "onSale", t = "En vente",      w = 55 },
+  { k = "name",   t = "Recette",       w = 200, j = "LEFT" },
+  { k = "cost",   t = "Coût",          w = 88 },
+  { k = "sell",   t = "Revente nette", w = 88 },
+  { k = "profit", t = "Bénéfice",      w = 88 },
+  { k = "margin", t = "Marge",         w = 50 },
+  { k = "onSale", t = "En vente",      w = 50 },
+  { k = "where",  t = "Vendre à",      w = 66 },
 }
 local REAG_COLS = {
   { t = "Composant",  w = 205, j = "LEFT" },
@@ -28,6 +29,34 @@ local REAG_COLS = {
 }
 local SRC = { ah = "HV", vendor = "Marchand", mix = "HV + March.", craft = "|cff66ccffFabriqué|r" }
 local ALL = "Tous les métiers"
+
+-- nom court d'un HV pour les colonnes : "Alliance" / "Horde" / "Neutre"
+local function shortAH(side)
+  if side == "neutral" then return "Neutre" end
+  return select(2, UnitFactionGroup("player")) or "Faction"
+end
+-- où revendre une recette évaluée (texte court)
+local function sellWhere(o)
+  if o.sellSrc == "vendor" then return "Marchand" end
+  if o.enchant then return "Service" end
+  return o.sellAH and shortAH(o.sellAH) or nil
+end
+-- où acheter les composants d'une recette évaluée (texte)
+local function buyWhere(o)
+  local seen, list = {}, {}
+  local function add(w) if w and not seen[w] then seen[w] = true; list[#list + 1] = w end end
+  for _, e in ipairs(o.reag) do
+    if e.toBuy > 0 then
+      if e.src == "craft" then add("fabrication")
+      elseif e.src == "vendor" then add("marchand")
+      else
+        add((e.where == "both" and "les 2 HV") or (e.where == "neutral" and "HV neutre") or (e.where and FP.AHName("home")))
+        if e.src == "mix" then add("marchand") end
+      end
+    end
+  end
+  return #list > 0 and table.concat(list, ", ") or "rien à acheter"
+end
 
 local frame, content, detail
 local rows, list = {}, {}
@@ -95,7 +124,7 @@ local function build()
           list[#list + 1] = {
             r = r, o = o, name = r.name, prof = prof, key = prof .. "\001" .. r.name,
             cost = (not o.missing) and o.cost or nil,
-            sell = o.net, profit = o.profit, margin = o.margin, onSale = o.onSale,
+            sell = o.net, profit = o.profit, margin = o.margin, onSale = o.onSale, where = sellWhere(o),
           }
         end
       end
@@ -130,6 +159,8 @@ local function rowTooltip(self)
     GameTooltip:AddLine("Fixe ton tarif dans le détail (« Prix fixé ») pour voir le bénéfice.", 0.8, 0.8, 0.8, true)
   end
   GameTooltip:AddDoubleLine("Bénéfice", FP.Money(o.profit, true), 1, 0.82, 0, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Acheter", buyWhere(o), 1, 0.82, 0, 1, 1, 1)
+  if e.where then GameTooltip:AddDoubleLine("Vendre à", e.where == "Neutre" and "HV neutre" or e.where, 1, 0.82, 0, 1, 1, 1) end
   if o.missing then GameTooltip:AddLine("Un composant n'a aucun prix connu (scanne l'HV ou visite un marchand).", 1, 0.4, 0.4, true) end
   if o.short then GameTooltip:AddLine("! Pas assez de composants en vente pour cette quantité.", 1, 0.5, 0, true) end
   GameTooltip:AddLine("Clic gauche : détail — clic droit : chercher à l'HV", 0.6, 0.6, 0.6)
@@ -179,6 +210,8 @@ local function fillRow(b, e)
   c[4]:SetText(FP.Money(o.profit, true))
   c[5]:SetText(o.margin and string.format("%s%d %%|r", o.margin >= 0 and "|cff40ff40" or "|cffff4040", math.floor(o.margin + 0.5)) or "")
   c[6]:SetText(o.onSale > 0 and tostring(o.onSale) or "|cff8080800|r")
+  local w = e.where
+  c[7]:SetText(w and (o.sellAH == "neutral" and o.sellSrc ~= "vendor" and ("|cffffcc66" .. w .. "|r") or w) or "|cff808080—|r")
   b.sel:SetShown(selected == e.key)
   b:Show()
 end
@@ -211,7 +244,8 @@ local function reagTooltip(self)
       GameTooltip:AddLine("Liste de courses (ventes les moins chères) :", 1, 0.82, 0)
       local paid = 0
       for _, s in ipairs(stacks) do
-        GameTooltip:AddDoubleLine(string.format("  lot de %d", s[2]), FP.Money(s[1]) .. " / u", 1, 1, 1, 1, 1, 1)
+        local where = #FP.Prices.BuySides() > 1 and (" |cffaaaaaa(" .. FP.AHName(s[3]) .. ")|r") or ""
+        GameTooltip:AddDoubleLine(string.format("  lot de %d%s", s[2], where), FP.Money(s[1]) .. " / u", 1, 1, 1, 1, 1, 1)
         paid = paid + s[1] * s[2]
       end
       GameTooltip:AddDoubleLine(string.format("Total pour %d unités", got), FP.Money(paid), 1, 0.82, 0, 1, 1, 1)
@@ -361,18 +395,24 @@ function UI.RefreshDetail()
       c[4]:SetText(e.toBuy > 0 and ("|cffffd100" .. e.toBuy .. "|r") or "|cff40ff40—|r")
       c[5]:SetText(e.unit and FP.Money(e.unit) or "|cffff4040aucun prix|r")
       c[6]:SetText(e.toBuy > 0 and (FP.Money(e.buy) .. (e.short and " |cffff8000!|r" or "")) or "")
-      c[7]:SetText(e.src and SRC[e.src] or "")
+      local src = e.src and SRC[e.src] or ""
+      if (e.src == "ah" or e.src == "mix") and e.where then
+        src = (e.where == "neutral" and "HV neutre") or (e.where == "both" and "Les 2 HV") or src
+        if e.src == "mix" then src = src .. " + M." end
+      end
+      c[7]:SetText(src)
       b:Show()
     else
       b:Hide()
     end
   end
 
-  local cut = (FP.db.settings.ahCut or 0) * 100
+  local cut = FP.AHCut(o.sellAH) * 100
+  local ahName = FP.AHName(o.sellAH)
   B.sum1:SetText(string.format("Coût des composants (prix du marché) : %s     À débourser (stock déduit) : %s",
     o.missing and "|cffff4040?|r" or FP.Money(o.cost), FP.Money(o.outlay)))
   if o.sellSrc == "ah" then
-    B.sum2:SetText(string.format("Revente HV : %g × %s = %s   − taxe %g %% : %s   = |cffffffff%s|r",
+    B.sum2:SetText(string.format("Revente %s : %g × %s = %s   − taxe %g %% : %s   = |cffffffff%s|r", ahName,
       o.made, FP.Money(o.sellUnit), FP.Money(o.gross), cut, FP.Money(o.fee), FP.Money(o.net)))
   elseif o.sellSrc == "manual" and o.enchant then
     B.sum2:SetText(string.format("Tarif de l'enchantement : %d × %s = |cffffffff%s|r (pas de taxe)", qty, FP.Money(o.sellUnit), FP.Money(o.net)))
@@ -389,6 +429,16 @@ function UI.RefreshDetail()
   B.sum3:SetText(string.format("Bénéfice : %s%s", FP.Money(o.profit, true),
     o.margin and string.format("   (marge %d %%)", math.floor(o.margin + 0.5)) or ""))
   local extra = { o.enchant and "Enchantement vendu comme service" or string.format("Concurrence : %d vente(s) à l'HV", o.onSale) }
+  -- comparaison des HV de revente (net après taxe de chacun)
+  if o.quotes and #o.quotes > 1 then
+    local cmp = {}
+    for _, q in ipairs(o.quotes) do
+      cmp[#cmp + 1] = string.format("%s%s net %s|r", q.side == o.sellAH and "|cff40ff40" or "|cffaaaaaa", shortAH(q.side), FP.Money(q.net))
+    end
+    extra[#extra + 1] = "Revente : " .. table.concat(cmp, " / ")
+  elseif o.quotes and #o.quotes == 1 and #FP.Prices.SellSides() > 1 then
+    extra[#extra + 1] = "pas de prix à l'autre HV"
+  end
   if o.vendorUnit then extra[#extra + 1] = "prix marchand " .. FP.Money(o.vendorUnit) .. " / u" end
   local mv = FP.Prices.MarketValue(r.item)
   if mv then extra[#extra + 1] = "valeur Auctioneer " .. FP.Money(mv) .. " / u" end
@@ -400,15 +450,27 @@ end
 local function updateScan()
   if not frame then return end
   local s, p = FP.Prices.State()
-  local d = FP.Prices.Data()
   local txt
   if s == "waiting" then txt = "|cffffd100Attente du serveur…|r"
-  elseif s == "reading" then txt = string.format("|cffffd100Lecture %d %%|r", p)
-  elseif d then txt = string.format("Scan HV : %s (%d ventes)", FP.Ago(d.t), d.total or 0)
-  else txt = "|cffff8000Aucun scan de l'HV : ouvre l'HV et clique sur Scanner.|r" end
+  elseif s == "reading" then txt = string.format("|cffffd100Lecture de l'%s : %d %%|r", FP.AHName(FP.Prices.scanSide), p)
+  else
+    local parts = {}
+    for _, side in ipairs({ "home", "neutral" }) do
+      local ds = FP.Prices.Data(side)
+      local short = side == "neutral" and "Neutre" or (select(2, UnitFactionGroup("player")) or "Faction")
+      parts[#parts + 1] = short .. " " .. (ds and FP.Ago(ds.t) or "|cffff8000jamais|r")
+    end
+    txt = "Scan : " .. table.concat(parts, "  •  ")
+  end
   frame.status:SetText(txt)
   local ahOpen = AuctionHouseFrame and AuctionHouseFrame:IsShown()
   frame.scan:SetEnabled((ahOpen and s == "idle") and true or false)
+  frame.scan:SetText(ahOpen and ("Scanner " .. FP.AHName(FP.CurrentAH())) or "Scanner l'HV")
+  local bs = FP.db.settings.buyAH
+  frame.buy:SetText("Achat : " .. ((bs == "best" and "le moins cher") or FP.AHName(bs == "neutral" and "neutral" or "home")))
+  local ss = FP.db.settings.sellAH
+  frame.sell:SetText(ss == "best" and "Vente : le plus rentable"
+    or string.format("Vente : %s (%g %%)", FP.AHName(ss), FP.AHCut(ss) * 100))
   if UI.ahButton then UI.ahButton:SetEnabled(s == "idle") end
 end
 
@@ -464,7 +526,7 @@ local function create()
   f.onlyProfit = cb
 
   local scan = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-  scan:SetSize(110, 22)
+  scan:SetSize(170, 22)
   scan:SetPoint("TOPRIGHT", -14, -30)
   scan:SetText("Scanner l'HV")
   scan:SetScript("OnClick", function() FP.Prices.Start() end)
@@ -472,15 +534,44 @@ local function create()
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
     GameTooltip:AddLine("Scan complet de l'HV")
     GameTooltip:AddLine("Lit toutes les ventes en une fois. Blizzard l'autorise une fois toutes les 15 minutes, pour tous les addons ensemble. Un scan lancé par Auctioneer ou OneForAll est lu aussi.", 1, 1, 1, true)
+    GameTooltip:AddLine("Les prix sont rangés par HV : celui de ta faction, et l'HV neutre (Baie-du-Butin, Gadgetzan, Long-guet), selon l'endroit où tu scannes.", 1, 1, 1, true)
     GameTooltip:AddLine("L'HV doit être ouvert.", 0.7, 0.7, 0.7)
     GameTooltip:Show()
   end)
   scan:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.scan = scan
 
+  -- 2e ligne : où acheter, où revendre, et âge des scans
+  local function cycleButton(width, onClick, tipTitle, tipText)
+    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    b:SetSize(width, 22)
+    b:SetScript("OnClick", function() onClick(); UI.Refresh() end)
+    b:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+      GameTooltip:AddLine(tipTitle)
+      GameTooltip:AddLine(tipText, 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+  end
+  local NEXT_BUY = { best = "home", home = "neutral", neutral = "best" }
+  f.buy = cycleButton(170, function()
+    FP.db.settings.buyAH = NEXT_BUY[FP.db.settings.buyAH] or "home"
+  end, "HV d'achat des composants",
+    "Clic : le moins cher (les ventes les moins chères des 2 HV) → HV de ta faction → HV neutre.")
+  f.buy:SetPoint("TOPLEFT", 14, -56)
+  f.sell = cycleButton(190, function()
+    FP.db.settings.sellAH = NEXT_BUY[FP.db.settings.sellAH] or "best"
+  end, "HV de revente",
+    "Clic : le plus rentable (pour chaque recette, l'HV qui rapporte le plus après taxe) → HV de ta faction → HV neutre. Taxe : 5 % / 15 %, réglables avec /fp taxe.")
+  f.sell:SetPoint("LEFT", f.buy, "RIGHT", 6, 0)
+
   f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.status:SetPoint("RIGHT", scan, "LEFT", -8, 0)
+  f.status:SetPoint("LEFT", f.sell, "RIGHT", 10, 0)
+  f.status:SetPoint("RIGHT", f, "TOPRIGHT", -14, -67)
   f.status:SetJustifyH("RIGHT")
+  if f.status.SetWordWrap then f.status:SetWordWrap(false) end
 
   -- en-têtes de colonnes (clic = tri)
   local x = 18
@@ -518,6 +609,25 @@ local function create()
   sep:SetPoint("TOPLEFT", 14, -(LIST_TOP + LIST_H + 5))
   sep:SetPoint("TOPRIGHT", -14, -(LIST_TOP + LIST_H + 5))
 
+  -- bandeau : le meilleur craft de la liste affichée (clic = détail)
+  local bb = CreateFrame("Button", nil, f)
+  bb:SetPoint("TOPLEFT", 14, -84)
+  bb:SetPoint("TOPRIGHT", -14, -84)
+  bb:SetHeight(20)
+  local bbg = bb:CreateTexture(nil, "BACKGROUND")
+  bbg:SetAllPoints(); bbg:SetColorTexture(1, 0.82, 0, 0.10)
+  local bhl = bb:CreateTexture(nil, "HIGHLIGHT")
+  bhl:SetAllPoints(); bhl:SetColorTexture(1, 0.82, 0, 0.12)
+  bb.text = bb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  bb.text:SetPoint("LEFT", 6, 0)
+  bb.text:SetPoint("RIGHT", -6, 0)
+  bb.text:SetJustifyH("LEFT")
+  if bb.text.SetWordWrap then bb.text:SetWordWrap(false) end
+  bb:SetScript("OnClick", function(self) if self.entry then selected = self.entry.key; UI.Refresh() end end)
+  bb:SetScript("OnEnter", function(self) if self.entry then rowTooltip(self) end end)
+  bb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.bestBar = bb
+
   f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
   f.empty:SetPoint("TOP", sf, "TOP", 0, -40)
   f.empty:SetWidth(560)
@@ -533,6 +643,23 @@ function UI.Refresh()
   frame.prof:SetText(currentProf == ALL and ALL or ("Métier : " .. (currentProf or "aucun")))
   frame.onlyProfit:SetChecked(FP.db.settings.onlyProfit)
   for i, e in ipairs(list) do fillRow(rows[i] or makeRow(i), e) end
+  -- meilleur craft (bénéfice le plus élevé) de la liste affichée
+  local best
+  for _, e in ipairs(list) do
+    if e.profit and (not best or e.profit > best.profit) then best = e end
+  end
+  local bb = frame.bestBar
+  bb.entry = best
+  if best and best.profit > 0 then
+    local o = best.o
+    local sell = best.where == "Neutre" and "HV neutre" or (best.where or "?")
+    bb.text:SetText(string.format("|cffffd100Meilleur craft :|r %s  %s   |cffaaaaaa— acheter : %s — vendre : %s|r",
+      best.r.item and colored(best.r.item, best.name) or best.name, FP.Money(best.profit, true), buyWhere(o), sell))
+  elseif best then
+    bb.text:SetText("|cffaaaaaaAucun craft rentable avec les prix actuels (le moins déficitaire : " .. best.name .. ").|r")
+  else
+    bb.text:SetText("|cffaaaaaaScanne l'HV pour connaître le meilleur craft.|r")
+  end
   for i = #list + 1, #rows do rows[i]:Hide(); rows[i].entry = nil end
   content:SetHeight(math.max(LIST_H, #list * ROW_H))
   if #list == 0 then
@@ -566,7 +693,7 @@ function UI.AttachAHButton()
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("ForgeProfit")
-    GameTooltip:AddLine("Ouvre la fenêtre et lance le scan complet de l'HV.", 1, 1, 1, true)
+    GameTooltip:AddLine(string.format("Ouvre la fenêtre et lance le scan complet de cet HV (%s).", FP.AHName(FP.CurrentAH())), 1, 1, 1, true)
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)

@@ -1,10 +1,13 @@
 -- ForgeProfit : coeur (base de données, utilitaires, événements, commandes)
 local ADDON, FP = ...
 _G.ForgeProfit = FP
-FP.VERSION = "1.1.0"
+FP.VERSION = "1.3.0"
 
 local DEFAULT_SETTINGS = {
-  ahCut = 0.05,    -- taxe de l'HV prélevée sur la vente
+  ahCut = 0.05,         -- taxe de l'HV de faction prélevée sur la vente
+  ahCutNeutral = 0.15,  -- taxe des HV neutres (gobelins)
+  buyAH = "best",       -- où acheter les composants : "home" (HV de faction), "neutral" ou "best" (le moins cher des deux)
+  sellAH = "best",      -- où revendre : "home", "neutral" ou "best" (l'HV qui rapporte le plus net, par recette)
   undercut = 1,    -- cuivre retiré au prix le plus bas pour passer devant
   onlyProfit = false,
 }
@@ -54,9 +57,50 @@ function FP.ItemCount(id)
   return 0
 end
 
-function FP.RealmKey()
-  local r = (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "?"
-  return r .. "-" .. (UnitFactionGroup("player") or "?")
+local function realmName()
+  return (GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "?"
+end
+
+-- Hôtels des ventes ---------------------------------------------------------------------------------------------------
+-- Trois HV par royaume : Alliance, Horde, et l'HV neutre des gobelins (Baie-du-Butin, Gadgetzan, Long-guet), partagé
+-- par les deux factions. Ici, "home" = l'HV de la faction du personnage, "neutral" = l'HV neutre.
+-- Zones des HV neutres (UiMapID, même table que le portage Forever d'Auctioneer)
+local NEUTRAL_ZONES = {
+  [1434] = true, -- Strangleronce (Baie-du-Butin)
+  [1446] = true, -- Tanaris (Gadgetzan)
+  [1452] = true, -- Berceau-de-l'Hiver (Long-guet)
+}
+-- carte de la zone où se trouve le joueur (on remonte des sous-zones vers la zone)
+local function zoneMapID()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+  local id = C_Map.GetBestMapForUnit("player")
+  for _ = 1, 10 do
+    if not id then return nil end
+    local info = C_Map.GetMapInfo(id)
+    if not (info and info.mapType) then return nil end
+    if info.mapType <= 3 then return id end -- 3 = zone
+    if not info.parentMapID or info.parentMapID == 0 or info.parentMapID == id then return nil end
+    id = info.parentMapID
+  end
+  return nil
+end
+function FP.IsNeutralZone() return NEUTRAL_ZONES[zoneMapID() or 0] or false end
+-- l'HV ouvert (ou le plus proche) : "home" ou "neutral"
+function FP.CurrentAH() return FP.IsNeutralZone() and "neutral" or "home" end
+function FP.AHKey(side)
+  return realmName() .. "-" .. (side == "neutral" and "Neutral" or (UnitFactionGroup("player") or "?"))
+end
+-- clé historique (v1.0 / v1.1) = l'HV de faction
+function FP.RealmKey() return FP.AHKey("home") end
+function FP.AHName(side)
+  if side == "neutral" then return "HV neutre" end
+  local _, loc = UnitFactionGroup("player")
+  return "HV " .. (loc or UnitFactionGroup("player") or "de faction")
+end
+function FP.AHCut(side)
+  local s = FP.db.settings
+  if side == "neutral" then return s.ahCutNeutral or 0.15 end
+  return s.ahCut or 0.05
 end
 function FP.CharKey()
   return (UnitName("player") or "?") .. "-" .. ((GetNormalizedRealmName and GetNormalizedRealmName()) or GetRealmName() or "?")
@@ -114,7 +158,7 @@ end
 -- ForgeProfitDB = {
 --   settings = {...},
 --   recipes  = { [perso-royaume] = { [métier] = { [nom recette] = { name, item, made, r = { {id, n, nom}, ... } } } } },
---   prices   = { [royaume-faction] = { t, total, min = {[id]=cuivre/u}, num = {[id]=nb ventes}, list = {[id]={p,c,p,c...}} } },
+--   prices   = { [royaume-Alliance|Horde|Neutral] = { t, total, min = {[id]=cuivre/u}, num = {[id]=nb ventes}, list = {[id]={p,c,p,c...}} } },
 --   vendor   = { [id] = cuivre / unité }  -- prix d'achat chez un marchand (appris ou saisi)
 --   lastProf = { [perso-royaume] = métier },
 -- }
@@ -123,6 +167,8 @@ local function initDB()
   local db = ForgeProfitDB
   db.settings = db.settings or {}
   for k, v in pairs(DEFAULT_SETTINGS) do if db.settings[k] == nil then db.settings[k] = v end end
+  -- v1.3 : « meilleur HV » devient le choix par défaut pour l'achat et la vente
+  if not db.settings.v13 then db.settings.buyAH, db.settings.sellAH, db.settings.v13 = "best", "best", true end
   db.recipes = db.recipes or {}
   db.prices = db.prices or {}
   db.vendor = db.vendor or {}
@@ -147,7 +193,8 @@ local function help()
   FP.Print("commandes :")
   print("  |cffffd100/fp|r : ouvre / ferme la fenêtre")
   print("  |cffffd100/fp scan|r : scan complet de l'HV (HV ouvert, 1 fois / 15 min)")
-  print("  |cffffd100/fp taxe 5|r : taxe de l'HV en % (défaut 5)")
+  print("  |cffffd100/fp taxe 5|r : taxe de l'HV de faction en % (défaut 5)")
+  print("  |cffffd100/fp taxe neutre 15|r : taxe des HV neutres en % (défaut 15)")
   print("  |cffffd100/fp prix [objet] 25s|r : prix marchand d'un composant (lien ou ID ; « aucun » pour effacer)")
   print("  |cffffd100/fp oublier [métier]|r : efface les recettes mémorisées d'un métier")
 end
@@ -163,13 +210,16 @@ SlashCmdList.FORGEPROFIT = function(msg)
   elseif cmd == "scan" then
     FP.Prices.Start()
   elseif cmd == "taxe" then
-    local n = tonumber(rest)
+    local which, num = rest:lower():match("^(%a*)%s*([%d%.,]*)$")
+    local side = (which == "neutre" or which == "neutral") and "neutral" or "home"
+    local n = tonumber((num or ""):gsub(",", ".") or "")
     if n and n >= 0 and n < 100 then
-      FP.db.settings.ahCut = n / 100
-      FP.Print(string.format("taxe de l'HV : %g %%", n))
+      FP.db.settings[side == "neutral" and "ahCutNeutral" or "ahCut"] = n / 100
+      FP.Print(string.format("taxe %s : %g %%", FP.AHName(side), n))
       FP.UI.Refresh()
     else
-      FP.Print(string.format("taxe actuelle : %g %% — usage : /fp taxe 5", FP.db.settings.ahCut * 100))
+      FP.Print(string.format("taxes actuelles : %s %g %%, %s %g %% — usage : /fp taxe 5 ou /fp taxe neutre 15",
+        FP.AHName("home"), FP.AHCut("home") * 100, FP.AHName("neutral"), FP.AHCut("neutral") * 100))
     end
   elseif cmd == "prix" then
     local id = FP.ItemID(rest) or tonumber(rest:match("^(%d+)"))

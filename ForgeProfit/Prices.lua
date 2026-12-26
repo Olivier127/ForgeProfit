@@ -7,8 +7,30 @@ local COOLDOWN = 900  -- un scan complet toutes les 15 min, pour tous les addons
 local BATCH = 1000    -- ventes lues par image (évite les freezes)
 local KEEP = 60       -- ventes les moins chères gardées par composant / produit suivi
 
-function P.Data()
-  return FP.db and FP.db.prices[FP.RealmKey()] or nil
+-- prix du dernier scan d'un HV : side = "home" (HV de faction) ou "neutral" (HV neutre des gobelins)
+function P.Data(side)
+  return FP.db and FP.db.prices[FP.AHKey(side or "home")] or nil
+end
+
+-- HV où l'on achète les composants (réglage « Achat ») et où l'on revend (réglage « Vente »)
+local SIDES = { home = { "home" }, neutral = { "neutral" }, best = { "home", "neutral" } }
+function P.BuySides() return SIDES[FP.db.settings.buyAH] or SIDES.best end
+-- HV de revente envisagés : "best" = les deux, on garde celui qui rapporte le plus net (prix - taxe)
+function P.SellSides() return SIDES[FP.db.settings.sellAH] or SIDES.best end
+
+-- ventes connues d'un objet sur les HV d'achat, les moins chères d'abord : { {prix/u, qté, side}, ... }, prix min
+local function buyListings(id)
+  local out, min = {}, nil
+  local sides = P.BuySides()
+  for _, side in ipairs(sides) do
+    local d = P.Data(side)
+    local l = d and d.list and d.list[id]
+    if l then for i = 1, #l - 1, 2 do out[#out + 1] = { l[i], l[i + 1], side } end end
+    local m = d and d.min and d.min[id]
+    if m and (not min or m < min) then min = m end
+  end
+  if #sides > 1 then table.sort(out, function(a, b) return a[1] < b[1] end) end
+  return out, min
 end
 
 -- tous les objets qui nous intéressent (composants + produits de toutes les recettes mémorisées)
@@ -52,6 +74,8 @@ local function readScan()
   token = token + 1
   local my, total = token, A.GetNumReplicateItems() or 0
   if total == 0 then setState("idle"); return end
+  local side = FP.CurrentAH() -- l'HV ouvert : celui de la faction ou l'HV neutre
+  P.scanSide = side
   local want = interestSet()
   local me = UnitName("player")
   local min, num, lists = {}, {}, {}
@@ -66,10 +90,10 @@ local function readScan()
       for k = 1, math.min(#l, KEEP) do flat[#flat + 1] = l[k][1]; flat[#flat + 1] = l[k][2] end
       list[id] = flat
     end
-    FP.db.prices[FP.RealmKey()] = { t = time(), total = total, min = min, num = num, list = list }
+    FP.db.prices[FP.AHKey(side)] = { t = time(), total = total, min = min, num = num, list = list }
     lastDone = GetTime()
     setState("idle")
-    FP.Print(string.format("scan terminé : %d ventes lues.", total))
+    FP.Print(string.format("scan de l'%s terminé : %d ventes lues.", FP.AHName(side), total))
     FP.UI.Refresh()
   end
 
@@ -203,8 +227,7 @@ function P.Producer(id) local p = getProducers()[id]; return p and p.r, p and p.
 local craftUnit
 local function bestUnit(id, depth, visiting)
   local best = P.VendorPrice(id)
-  local d = P.Data()
-  local ah = d and d.min and d.min[id]
+  local _, ah = buyListings(id)
   if ah and (not best or ah < best) then best = ah end
   local c = craftUnit(id, depth, visiting)
   if c and (not best or c < best) then best = c end
@@ -231,22 +254,22 @@ end
 P.CraftUnit = craftUnit
 
 -- Coût d'achat de qty unités sur le marché : ventes les moins chères d'abord, le marchand dès qu'il est moins cher.
--- Retourne total, prix moyen/u, source ("ah" | "vendor" | "mix"), short (pas assez en vente)
+-- Retourne total, prix moyen/u, source ("ah" | "vendor" | "mix"), short (pas assez en vente),
+-- where (HV utilisé(s) : "home" | "neutral" | "both")
 local function marketCost(id, qty)
   local v = P.VendorPrice(id)
-  local d = P.Data()
-  local list = d and d.list and d.list[id]
-  local ahMin = d and d.min and d.min[id]
+  local list, ahMin = buyListings(id)
   if v and (not ahMin or v <= ahMin) then return v * qty, v, "vendor", false end
-  if list and #list > 0 then
-    local left, total, lastP = qty, 0, nil
-    for i = 1, #list - 1, 2 do
-      local p, c = list[i], list[i + 1]
+  if #list > 0 then
+    local left, total, lastP, where = qty, 0, nil, nil
+    for _, l in ipairs(list) do
+      local p, c = l[1], l[2]
       if v and p >= v then break end
       local take = math.min(left, c)
       total = total + take * p
       left = left - take
       lastP = p
+      where = (where == nil or where == l[3]) and l[3] or "both"
       if left <= 0 then break end
     end
     local src, short = "ah", false
@@ -254,39 +277,37 @@ local function marketCost(id, qty)
       if v then total = total + left * v; src = "mix"
       else total = total + left * (lastP or ahMin); short = true end
     end
-    return total, total / qty, src, short
+    return total, total / qty, src, short, where
   end
-  if ahMin then return ahMin * qty, ahMin, "ah", false end
+  if ahMin then return ahMin * qty, ahMin, "ah", false, P.BuySides()[1] end
   return nil
 end
 
 -- Coût de qty unités : le marché, ou la fabrication si elle revient moins cher
 function P.CostFor(id, qty)
   if qty <= 0 then return 0, nil, nil, false end
-  local total, unit, src, short = marketCost(id, qty)
+  local total, unit, src, short, where = marketCost(id, qty)
   local cu = craftUnit(id, 1)
   if cu and (not total or short or cu * qty < total) then return cu * qty, cu, "craft", false end
-  return total, unit, src, short
+  return total, unit, src, short, where
 end
 
--- Ventes entières à acheter pour couvrir qty unités : { {prix/u, quantité}, ... }, unités couvertes
+-- Ventes entières à acheter pour couvrir qty unités : { {prix/u, quantité, side}, ... }, unités couvertes
 function P.Stacks(id, qty)
   local out, got = {}, 0
-  local d = P.Data()
-  local list = d and d.list and d.list[id]
-  if not list or qty <= 0 then return out, 0 end
-  for i = 1, #list - 1, 2 do
+  if qty <= 0 then return out, 0 end
+  for _, l in ipairs((buyListings(id))) do
     if got >= qty then break end
-    out[#out + 1] = { list[i], list[i + 1] }
-    got = got + list[i + 1]
+    out[#out + 1] = l
+    got = got + l[2]
   end
   return out, got
 end
 
 -- Prix de revente conseillé (le moins cher des autres, moins le sous-cut) et nombre de ventes concurrentes
-function P.SellUnit(id)
+function P.SellUnit(id, side)
   if not id then return nil, 0 end
-  local d = P.Data()
+  local d = P.Data(side)
   local m = d and d.min and d.min[id]
   local n = d and d.num and d.num[id] or 0
   if not m then return nil, n end
@@ -306,7 +327,7 @@ function P.Evaluate(r, qty)
     local need = n * qty
     local have = FP.ItemCount(id)
     local toBuy = math.max(0, need - have)
-    local total, unit, src, short = P.CostFor(id, need)
+    local total, unit, src, short, where = P.CostFor(id, need)
     local buy = 0
     if toBuy > 0 then buy = P.CostFor(id, toBuy) end
     if total then o.cost = o.cost + total else o.missing = true end
@@ -314,25 +335,33 @@ function P.Evaluate(r, qty)
     if short then o.short = true end
     o.reag[#o.reag + 1] = {
       id = id, name = e[3], need = need, have = have, toBuy = toBuy,
-      unit = unit, total = total, buy = buy, src = src, short = short,
+      unit = unit, total = total, buy = buy, src = src, short = short, where = where,
     }
   end
   o.made = (r.made or 1) * qty
   o.enchant = r.enchant
   o.onSale = 0
-  local cut = FP.db.settings.ahCut or 0.05
   local manual = P.ManualPrice(r)
   if r.item then
     local _, _, _, vend = FP.ItemInfo(r.item)
     o.vendorUnit = (vend and vend > 0) and vend or nil
-    local unit, onSale = P.SellUnit(r.item)
-    o.onSale = onSale or 0
-    if manual then unit = manual end
-    if unit then
-      o.sellUnit, o.sellSrc = unit, manual and "manual" or "ah"
-      o.gross = unit * o.made
-      o.fee = math.floor(o.gross * cut + 0.5)
-      o.net = o.gross - o.fee
+    -- une offre de revente par HV envisagé ; on garde la meilleure (net le plus élevé)
+    o.quotes = {}
+    local best
+    for _, side in ipairs(P.SellSides()) do
+      local unit, onSale = P.SellUnit(r.item, side)
+      if manual then unit = manual end
+      if unit then
+        local gross = unit * o.made
+        local fee = math.floor(gross * FP.AHCut(side) + 0.5)
+        local q = { side = side, unit = unit, gross = gross, fee = fee, net = gross - fee, onSale = onSale or 0 }
+        o.quotes[#o.quotes + 1] = q
+        if not best or q.net > best.net then best = q end
+      end
+    end
+    if best then
+      o.sellAH, o.sellUnit, o.sellSrc = best.side, best.unit, manual and "manual" or "ah"
+      o.gross, o.fee, o.net, o.onSale = best.gross, best.fee, best.net, best.onSale
     elseif o.vendorUnit then
       o.sellUnit, o.sellSrc = o.vendorUnit, "vendor"
       o.gross = o.vendorUnit * o.made

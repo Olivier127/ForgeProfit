@@ -38,7 +38,10 @@ Les quatre fichiers partagent la table d'addon `FP` (le `...` du chunk, aussi ex
 - **Recipes.lua** : lit la fenêtre de métier ouverte. La nouvelle API passe d'abord, puis l'ancienne, puis `Craft`. Les recettes vont dans `FP.db.recipes[perso-royaume][métier][nom]` = `{ item, made, r = {{itemID, qté, nom}...}, enchant? }`. Une recette sans objet produit est un **enchantement**, vendu comme un service. Les lectures sont regroupées et limitées, car les événements de métier arrivent à chaque objet fabriqué.
 - **Prices.lua** :
   - Le scan HV est lu par lots de 1000 ventes par image. Les scans lancés par Auctioneer ou OneForAll sont relus aussi.
-  - Il stocke `FP.db.prices[royaume-faction]` = `{ min, num, list }`, où `list` contient les ventes les moins chères au format plat `{prix/u, qté, ...}`, uniquement pour les objets utilisés par une recette.
+  - Il y a **trois HV par royaume** : Alliance, Horde et l'HV neutre des gobelins, partagé par les deux factions. Un HV neutre est reconnu par la zone : UiMapID 1434, 1446 et 1452, dans `FP.IsNeutralZone`. Dans le code, `side` vaut `"home"` (la faction du personnage) ou `"neutral"`, avec `FP.AHKey(side)` et `FP.AHCut(side)` (5 % / 15 %). Les réglages `buyAH` et `sellAH` valent `home`, `neutral` ou `best` (par défaut) :
+    - à l'achat, `best` fusionne les ventes des deux HV, et chaque composant mémorise son `where` ;
+    - à la vente, `best` calcule une offre par HV (`o.quotes`) et garde, recette par recette, celle au net le plus élevé (`o.sellAH`).
+  - Il stocke `FP.db.prices[royaume-Alliance|Horde|Neutral]` = `{ min, num, list }`, où `list` contient les ventes les moins chères au format plat `{prix/u, qté, ...}`, uniquement pour les objets utilisés par une recette.
   - `P.Evaluate(recette, qté)` est le point central du calcul. Le coût d'un composant est le moins cher de trois sources :
     - les ventes HV, parcourues de la moins chère à la plus chère ;
     - le marchand : prix appris en ouvrant un marchand, ou saisi avec `/fp prix`, sinon la base de l'addon **Informant** (`Informant.getItemVendorInfo`) ;
