@@ -19,6 +19,25 @@ local warned
 
 local function enabled() return FP.db and FP.db.settings.live ~= false end
 
+-- objet demandé depuis la fenêtre /fp : ses ventes détaillées sont lues dès que l'HV répond
+local want -- { id, sent }
+
+local function sorts()
+  local E = Enum and Enum.AuctionHouseSortOrder
+  if type(E) == "table" and type(E.Buyout) == "number" and type(E.Bid) == "number" then
+    return { { sortOrder = E.Buyout, reverseSort = false }, { sortOrder = E.Bid, reverseSort = false } }
+  end
+  return {}
+end
+
+local function sendSearch(itemKey)
+  if not want or want.sent then return end
+  want.sent = true
+  local C = C_AuctionHouse
+  local ok = pcall(C.SendSearchQuery, itemKey, sorts(), false)
+  if not ok then want = nil end
+end
+
 local function store(side)
   local key = FP.AHKey(side)
   local d = FP.db.prices[key]
@@ -55,6 +74,31 @@ function L.SetListings(id, listings)
     d.min[id], d.num[id], d.list[id] = listings[1][1], #listings, flat
   end
   touched(d, id)
+  if want and want.id == id then
+    want = nil
+    local name = select(2, FP.ItemInfo(id)) or FP.ItemInfo(id) or tostring(id)
+    if #listings == 0 then
+      FP.Print(string.format("%s : aucune vente à l'%s.", name, FP.AHName(FP.CurrentAH())))
+    else
+      FP.Print(string.format("%s : prix mis à jour à l'%s — mini %s, %d vente(s).", name,
+        FP.AHName(FP.CurrentAH()), FP.Money(listings[1][1]), #listings))
+    end
+  end
+end
+
+-- lit tout de suite les ventes d'un objet précis (clic sur un produit ou un composant dans /fp).
+-- La recherche par nom lancée dans la barre de l'HV donne la clé exacte de l'objet ; sans réponse en 2 s,
+-- on interroge avec une clé construite à partir de l'ID.
+function L.Want(id)
+  local C = C_AuctionHouse
+  if not (id and enabled() and C and C.SendSearchQuery) then return end
+  want = { id = id }
+  local w = want
+  C_Timer.After(2, function()
+    if want == w and not w.sent then
+      sendSearch(C.MakeItemKey and C.MakeItemKey(id) or { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 })
+    end
+  end)
 end
 
 -- calibrage : minPrice de la liste = prix unitaire ou prix du lot le moins cher ?
@@ -105,6 +149,7 @@ local function readBrowse()
     local id = r.itemKey and r.itemKey.itemID
     if id and r.minPrice and r.minPrice > 0 then
       browseSeen[id] = r.minPrice
+      if want and want.id == id and not want.sent then sendSearch(r.itemKey) end
       if not r.containsOwnerItem then -- le minimum pourrait être notre propre vente
         local stack = maxStack(id)
         if stack == 1 or FP.db.browseMode == "unit" then L.BrowseMin(id, r.minPrice)
@@ -125,12 +170,20 @@ local function readItemSearch(itemKey)
   local n = C.GetNumItemSearchResults(itemKey) or 0
   local full = C.HasFullItemSearchResults and C.HasFullItemSearchResults(itemKey)
   if n == 0 and not full then return end -- résultats pas encore arrivés
+  -- Objet non empilable (sac, arme…) : Forever regroupe les ventes identiques sur une ligne
+  -- (ex. 71 pa 45 × 38) ; buyoutAmount est alors le prix d'UN exemplaire et quantity le nombre de ventes.
+  -- Objet empilable : buyoutAmount est le prix du lot entier, quantity la taille du lot.
+  local single = maxStack(itemKey.itemID) == 1
   local out = {}
   for i = 1, n do
     local r = C.GetItemSearchResultInfo(itemKey, i)
     if type(r) == "table" and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem then
       local q = math.max(1, r.quantity or 1)
-      out[#out + 1] = { math.ceil(r.buyoutAmount / q), q, r.buyoutAmount }
+      if single then
+        out[#out + 1] = { r.buyoutAmount, q, r.buyoutAmount }
+      else
+        out[#out + 1] = { math.ceil(r.buyoutAmount / q), q, r.buyoutAmount }
+      end
     end
   end
   L.Calibrate(itemKey.itemID, out)
@@ -169,6 +222,7 @@ FP.On("ITEM_SEARCH_RESULTS_ADDED", readItemSearch)
 FP.On("COMMODITY_SEARCH_RESULTS_UPDATED", readCommodity)
 FP.On("COMMODITY_SEARCH_RESULTS_ADDED", readCommodity)
 FP.On("AUCTION_HOUSE_SHOW", function() L.count = 0; wipe(browseSeen) end)
+FP.On("AUCTION_HOUSE_CLOSED", function() want = nil end)
 
 -- diagnostic : /fp direct test (HV ouvert, après une recherche)
 function L.Debug()

@@ -7,6 +7,7 @@ Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie
 ## Fonctionnalités
 
 - **Mémorisation automatique des recettes** : il suffit d'ouvrir la fenêtre de chaque métier. L'addon lit l'ancienne et la nouvelle fenêtre de métier de Forever.
+- **Bouton « Sync métiers »** : il relit d'un coup les plans de tous les métiers de fabrication du personnage (Forge, Couture, Cuir, Alchimie, Enchantement, Ingénierie, Cuisine, Secourisme, Fonte). Les plans oubliés et les métiers abandonnés sont effacés. Si le jeu refuse qu'un addon ouvre les métiers, la synchro devient guidée : le chat indique quel métier ouvrir, et la lecture reste automatique.
 - **Scan complet de l'HV** en un clic. Il lit aussi les scans lancés par Auctioneer ou OneForAll.
 - **Prix mis à jour pendant tes recherches**, sans scan : quand tu cherches à l'HV (« Métal & pierre », « Tissu »…) ou cliques sur un objet, les prix affichés sont enregistrés aussitôt.
   - Un clic sur un objet lit toutes ses ventes : prix et quantités exacts.
@@ -25,6 +26,7 @@ Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie
 
   Tu peux aussi imposer un HV précis avec les boutons **Achat** et **Vente**.
 - **Bandeau « Meilleur craft »** en tête de liste : la recette la plus rentable, avec où acheter et où vendre. Un clic ouvre son détail.
+- **Recherche d'un plan** : le champ « Rechercher un plan… » filtre par nom de plan ou d'objet fabriqué, dans tous les métiers et sans tenir compte des accents. Si un seul plan correspond, son détail s'affiche directement.
 - **Tableau trié** par bénéfice, coût, marge… pour un métier ou pour **tous les métiers**, avec un filtre « rentables seulement ».
 - **Détail d'une recette** :
   - quantité à fabriquer ;
@@ -32,7 +34,7 @@ Métiers pris en charge : Forge, Couture, Travail du cuir, Alchimie, Ingénierie
   - ce qu'il reste à acheter ;
   - **liste de courses** lot par lot dans la bulle d'info.
   
-  Un clic sur un composant lance sa recherche à l'HV.
+  Un clic sur un composant ou sur le nom du produit (ex. « Sac noir en soie ») lance sa recherche à l'HV **et lit aussitôt toutes ses ventes** : son prix minimum est mis à jour, et le chat le confirme.
 - **Prix fixé** : ton tarif pour un enchantement, ou un prix de revente pour un objet absent de l'HV.
 
 > Les achats restent manuels. Blizzard interdit aux addons d'acheter automatiquement, donc ForgeProfit prépare la recherche et c'est toi qui cliques sur « Acheter ».
@@ -46,7 +48,7 @@ Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter
 
 ## Utilisation
 
-1. Ouvre la fenêtre de chacun de tes métiers une fois : le chat confirme les recettes mémorisées.
+1. Tape `/fp` et clique sur **Sync métiers**, ou ouvre la fenêtre de chacun de tes métiers une fois : le chat confirme les recettes mémorisées.
 2. À l'Hôtel des ventes, clique sur **ForgeProfit** à droite de la fenêtre de l'HV, ou tape `/fp` puis **Scanner l'HV**. Blizzard autorise un scan complet toutes les 15 minutes, pour tous les addons ensemble. Pour comparer, scanne aussi un HV neutre (Baie-du-Butin, Gadgetzan ou Long-guet).
 3. Par défaut, l'addon choisit seul les meilleurs HV d'achat et de vente. Les boutons **Achat** et **Vente** de la fenêtre `/fp` permettent d'imposer un HV.
 4. Tape `/fp` pour voir le classement. Clic gauche sur une recette pour le détail, clic droit pour la chercher à l'HV.
@@ -60,6 +62,7 @@ Depuis WSL, le script `deploy.sh` fait la copie. Le chemin du jeu est à adapter
 | `/fp taxe 5` | taxe de l'HV de faction en % (défaut 5) |
 | `/fp taxe neutre 15` | taxe des HV neutres en % (défaut 15) |
 | `/fp prix [objet] 25s` | prix marchand d'un composant (`aucun` pour l'effacer) |
+| `/fp sync` | relit les plans de tous les métiers du personnage (même effet que le bouton **Sync métiers**) |
 | `/fp oublier [métier]` | efface les recettes mémorisées d'un métier |
 | `/fp direct on` / `off` | active / désactive la mise à jour des prix pendant les recherches |
 | `/fp direct test` | diagnostic de la lecture en direct (HV ouvert, après une recherche) |

@@ -1,7 +1,7 @@
 -- ForgeProfit : coeur (base de données, utilitaires, événements, commandes)
 local ADDON, FP = ...
 _G.ForgeProfit = FP
-FP.VERSION = "1.4.0"
+FP.VERSION = "1.5.0"
 
 local DEFAULT_SETTINGS = {
   ahCut = 0.05,         -- taxe de l'HV de faction prélevée sur la vente
@@ -129,6 +129,20 @@ function FP.Money(c, colorize)
 end
 
 -- "1g20s5c", "1po 20pa", "35s", "2.5" (= po) -> cuivre
+-- texte de comparaison pour la recherche : minuscules, sans accents (UTF-8)
+local ACCENTS = {
+  ["à"]="a", ["â"]="a", ["ä"]="a", ["À"]="a", ["Â"]="a", ["Ä"]="a",
+  ["é"]="e", ["è"]="e", ["ê"]="e", ["ë"]="e", ["É"]="e", ["È"]="e", ["Ê"]="e", ["Ë"]="e",
+  ["î"]="i", ["ï"]="i", ["Î"]="i", ["Ï"]="i", ["ô"]="o", ["ö"]="o", ["Ô"]="o", ["Ö"]="o",
+  ["ù"]="u", ["û"]="u", ["ü"]="u", ["Ù"]="u", ["Û"]="u", ["Ü"]="u",
+  ["ç"]="c", ["Ç"]="c", ["œ"]="oe", ["Œ"]="oe", ["’"]="'",
+}
+function FP.Fold(s)
+  if type(s) ~= "string" then return "" end
+  s = s:gsub("[\195\197\226][\128-\191]+", function(c) return ACCENTS[c] end)
+  return (s:lower():gsub("%s+", " "))
+end
+
 function FP.ParseMoney(s)
   if type(s) ~= "string" then return nil end
   s = s:lower():gsub(",", ".")
@@ -197,6 +211,7 @@ local function help()
   print("  |cffffd100/fp taxe 5|r : taxe de l'HV de faction en % (défaut 5)")
   print("  |cffffd100/fp taxe neutre 15|r : taxe des HV neutres en % (défaut 15)")
   print("  |cffffd100/fp prix [objet] 25s|r : prix marchand d'un composant (lien ou ID ; « aucun » pour effacer)")
+  print("  |cffffd100/fp sync|r : relit les plans de tous les métiers du personnage")
   print("  |cffffd100/fp oublier [métier]|r : efface les recettes mémorisées d'un métier")
   print("  |cffffd100/fp direct on|off|test|r : mise à jour des prix pendant tes recherches à l'HV")
 end
@@ -209,6 +224,8 @@ SlashCmdList.FORGEPROFIT = function(msg)
   cmd = (cmd or ""):lower()
   if cmd == "" then
     FP.UI.Toggle()
+  elseif cmd == "sync" then
+    FP.Recipes.SyncStart()
   elseif cmd == "scan" then
     FP.Prices.Start()
   elseif cmd == "taxe" then

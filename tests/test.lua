@@ -172,4 +172,85 @@ assert(FP.db.browseMode == "lot", "calibrated lot")
 assert(FP.Live.count >= 2, "live count")
 local t, how = FP.Prices.PriceAge(3860, "home")
 assert(t == time() and how == "recherche", "price age")
+
+-- === v1.5 : synchronisation forcée des plans ===
+local synced = 0
+FP.UI.SyncChanged = function() synced = synced + 1 end
+FP.UI.AttachTradeSkillButton = function() end
+function InCombatLockdown() return false end
+function GetProfessions() return 1, 2, nil, nil, 5 end
+local PROFS = { [1] = { "Forge", 164 }, [2] = { "Herboristerie", 182 }, [5] = { "Cuisine", 185 } }
+function GetProfessionInfo(i) local p = PROFS[i]; return p[1], nil, 1, 300, 0, 0, p[2] end
+C_Spell = { GetSpellName = function(id) return ({ [2018] = "Forge", [2550] = "Cuisine" })[id] end }
+items[9999] = { "Plastron test", 2, 900 }; items[2672] = { "Viande de loup", 1, 10 }; items[2680] = { "Saucisse épicée", 1, 20 }
+-- recettes connues par métier : Forge = 1 plan (le heaume a été oublié), Cuisine = 1
+local KNOWN = { [164] = { { 501, "Plastron test", 9999, 3860, 8 } }, [185] = { { 601, "Saucisse épicée", 2680, 2672, 1 } } }
+local openLine, closed, allowOpen = nil, 0, true
+local NAMES = { [164] = "Forge", [185] = "Cuisine" }
+local function recipe(id) for _, l in pairs(KNOWN) do for _, r in ipairs(l) do if r[1] == id then return r end end end end
+C_TradeSkillUI = {
+  OpenTradeSkill = function(line) if not allowOpen then return false end openLine = line; fire("TRADE_SKILL_SHOW"); return true end,
+  CloseTradeSkill = function() openLine = nil; closed = closed + 1 end,
+  GetBaseProfessionInfo = function() return openLine and { professionName = NAMES[openLine] } end,
+  GetAllRecipeIDs = function() local t = {} for _, r in ipairs(KNOWN[openLine] or {}) do t[#t + 1] = r[1] end return t end,
+  GetRecipeInfo = function(id) local r = recipe(id); return { name = r[2], learned = true } end,
+  GetRecipeSchematic = function(id) local r = recipe(id)
+    return { outputItemID = r[3], quantityMin = 1, quantityMax = 1,
+      reagentSlotSchematics = { { reagentType = 1, quantityRequired = r[5], reagents = { { itemID = r[4] } } } } } end,
+}
+load(dir.."Recipes.lua")
+local mine = FP.Recipes.MyProfessions()
+assert(#mine == 2 and mine[1].name == "Cuisine" and mine[2].name == "Forge", "métiers de fabrication")
+FP.Recipes.SyncStart()
+local rec = FP.CharRecipes()
+assert(rec.Forge["Plastron test"] and not rec.Forge["Heaume orné en mithril"], "forge remplacée")
+assert(rec.Cuisine["Saucisse épicée"].r[1][1] == 2672, "cuisine lue")
+assert(rec.Couture == nil and rec.Enchantement == nil, "métiers abandonnés effacés")
+assert(closed == 2 and openLine == nil and FP.Recipes.SyncStatus() == nil, "fenêtres refermées, synchro finie")
+-- le client refuse l'ouverture : mode guidé, le joueur ouvre lui-même la Forge
+allowOpen = false
+FP.Recipes.SyncStart()
+local done, total, cur, manual = FP.Recipes.SyncStatus()
+assert(done == 0 and total == 2 and cur == "Cuisine" and manual, "mode guidé")
+openLine = 164; fire("TRADE_SKILL_SHOW") -- la Forge d'abord : notée, on attend toujours la Cuisine
+done = FP.Recipes.SyncStatus(); assert(done == 1, "forge notée")
+openLine = 185; fire("TRADE_SKILL_SHOW")
+assert(FP.Recipes.SyncStatus() == nil and closed == 2, "guidé terminé sans fermer les fenêtres du joueur")
+-- second clic pendant la synchro : annulation
+FP.Recipes.SyncStart(); FP.Recipes.SyncStart(); assert(FP.Recipes.SyncStatus() == nil, "annulation")
+-- === v1.5 : clic sur un produit dans /fp -> lecture directe de ses ventes ===
+local sent = {}
+C_AuctionHouse.MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0 } end
+C_AuctionHouse.SendSearchQuery = function(key) sent[#sent + 1] = key; fire("ITEM_SEARCH_RESULTS_UPDATED", key) end
+search = { { buyoutAmount = 65000, quantity = 1 }, { buyoutAmount = 72000, quantity = 1 } }
+-- a) l'HV ne répond pas à la recherche par nom : clé construite depuis l'ID
+FP.Live.Want(7935)
+assert(#sent == 1 and sent[1].itemID == 7935 and sent[1].itemLevel == 0, "want via MakeItemKey")
+assert(home.min[7935] == 65000 and home.num[7935] == 2, "produit mis à jour")
+-- b) la liste de la recherche par nom arrive d'abord : on reprend sa clé exacte
+local later = {}
+C_Timer.After = function(_, fn) later[#later + 1] = fn end
+browse = { { itemKey = { itemID = 7935, itemLevel = 57 }, minPrice = 64000, totalQuantity = 2 } }
+search = { { buyoutAmount = 64000, quantity = 1 } }
+FP.Live.Want(7935)
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(#later == 2, "2 délais en attente")
+later[2]() -- lecture de la liste (0,2 s)
+later[1]() -- délai de 2 s écoulé : rien n'est renvoyé
+assert(#sent == 2 and sent[2].itemLevel == 57, "want via browse key")
+assert(home.min[7935] == 64000 and home.num[7935] == 1, "produit mis à jour (browse)")
+C_Timer.After = function(_, fn) fn() end
+
+-- c) objet non empilable regroupé par l'HV (cas réel : Sac noir en soie, 64 pa × 53 = notre vente, 65 pa × 2, 71 pa 45 × 38)
+items[5765] = { "Sac noir en soie", 1, 1000 } -- pile max 1
+search = { { buyoutAmount = 6400, quantity = 53, containsOwnerItem = true }, { buyoutAmount = 6500, quantity = 2 },
+  { buyoutAmount = 7145, quantity = 38 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 5765 })
+assert(home.min[5765] == 6500 and home.list[5765][2] == 2 and home.list[5765][3] == 7145, "sac regroupé : prix d'un exemplaire")
+assert(FP.Prices.SellUnit(5765, "home") == 6499, "revente du sac")
+
+-- recherche de plan : minuscules, sans accents
+assert(FP.Fold("Heaume ORNÉ en Mithril") == "heaume orne en mithril", "fold")
+assert(FP.Fold("Épaulières d’Écaille") == "epaulieres d'ecaille", "fold accents")
+assert(FP.Fold("Enchanter bottes - Endurance"):find(FP.Fold("BOTTES - end"), 1, true), "fold find")
 print("TOUS LES TESTS OK")

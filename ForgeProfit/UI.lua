@@ -5,7 +5,7 @@ FP.UI = UI
 
 local ROW_H, LIST_ROWS = 18, 14
 local LIST_H = ROW_H * LIST_ROWS
-local LIST_TOP = 128
+local LIST_TOP = 152
 local MAX_REAG = 6
 local REAG_H = 16
 
@@ -62,6 +62,7 @@ local frame, content, detail
 local rows, list = {}, {}
 local sortKey, sortDesc = "profit", true
 local selected, currentProf
+local search = "" -- texte de la recherche de plan (déjà replié par FP.Fold)
 local qty = 1
 
 -- Aides ---------------------------------------------------------------------------------------------------------------
@@ -100,6 +101,7 @@ function UI.SearchAH(id, fallbackName)
     bar.SearchBox:SetText(name)
     if bar.StartSearch then pcall(bar.StartSearch, bar) end
   end
+  if id and FP.Live then FP.Live.Want(id) end -- lecture directe des ventes de cet objet
 end
 
 local function text(parent, template, x, y, w, justify)
@@ -116,11 +118,15 @@ local function build()
   wipe(list)
   pickProf()
   if not currentProf then return end
+  -- une recherche porte sur tous les métiers et montre aussi les plans non rentables
+  local q = search ~= "" and search or nil
   for prof, recipes in pairs(FP.CharRecipes()) do
-    if currentProf == ALL or prof == currentProf then
+    if q or currentProf == ALL or prof == currentProf then
       for _, r in pairs(recipes) do
-        local o = FP.Prices.Evaluate(r, 1)
-        if not FP.db.settings.onlyProfit or (o.profit and o.profit > 0) then
+        local hit = not q or FP.Fold(r.name):find(q, 1, true)
+          or (r.item and FP.Fold((FP.ItemInfo(r.item))):find(q, 1, true))
+        local o = hit and FP.Prices.Evaluate(r, 1)
+        if hit and (q or not FP.db.settings.onlyProfit or (o.profit and o.profit > 0)) then
           list[#list + 1] = {
             r = r, o = o, name = r.name, prof = prof, key = prof .. "\001" .. r.name,
             cost = (not o.missing) and o.cost or nil,
@@ -263,7 +269,7 @@ local function reagTooltip(self)
       GameTooltip:AddLine(string.format("Prix %s : %s (%s)", FP.AHName(side), FP.Ago(t), how), 0.6, 0.6, 0.6)
     end
   end
-  GameTooltip:AddLine("Clic : chercher à l'HV", 0.6, 0.6, 0.6)
+  GameTooltip:AddLine("Clic : chercher à l'HV et mettre son prix à jour", 0.6, 0.6, 0.6)
   GameTooltip:Show()
 end
 
@@ -280,6 +286,27 @@ local function buildDetail(top)
   local B = detail.body
 
   B.title = text(B, "GameFontNormalLarge", 0, 0, 310)
+  -- clic sur le produit : recherche à l'HV + lecture directe de ses ventes
+  local tb = CreateFrame("Button", nil, B)
+  tb:SetPoint("TOPLEFT", B.title, "TOPLEFT", -2, 2)
+  tb:SetPoint("BOTTOMRIGHT", B.title, "BOTTOMRIGHT", 2, -2)
+  local thl = tb:CreateTexture(nil, "HIGHLIGHT")
+  thl:SetAllPoints(); thl:SetColorTexture(1, 1, 1, 0.08)
+  tb:SetScript("OnClick", function()
+    local r = B.recipe
+    if r and r.item then UI.SearchAH(r.item, r.name) end
+  end)
+  tb:SetScript("OnEnter", function(self)
+    local r = B.recipe
+    if not (r and r.item) then return end
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    local _, link = FP.ItemInfo(r.item)
+    if link then GameTooltip:SetHyperlink(link) else GameTooltip:AddLine(r.name) end
+    GameTooltip:AddLine("Clic : chercher à l'HV et mettre son prix à jour", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+  end)
+  tb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  B.titleBtn = tb
 
   -- prix de vente fixé à la main (tarif d'un enchantement, objet absent de l'HV...) ; vide = prix de l'HV
   B.manualLabel = text(B, "GameFontNormal", 312, -2, 88, "RIGHT")
@@ -549,6 +576,21 @@ local function create()
   scan:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.scan = scan
 
+  local sync = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  sync:SetSize(120, 22)
+  sync:SetPoint("RIGHT", scan, "LEFT", -6, 0)
+  sync:SetScript("OnClick", function() FP.Recipes.SyncStart() end)
+  sync:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    GameTooltip:AddLine("Synchroniser les plans")
+    GameTooltip:AddLine("Ouvre tour à tour chaque métier de fabrication de ce personnage et relit toute sa liste de plans. Les plans oubliés et les métiers abandonnés sont effacés.", 1, 1, 1, true)
+    GameTooltip:AddLine("Si le jeu refuse l'ouverture automatique, ouvre toi-même chaque métier indiqué dans la discussion : la lecture se fait seule.", 1, 1, 1, true)
+    GameTooltip:AddLine("Clique à nouveau pendant la synchro pour l'annuler.", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+  end)
+  sync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.sync = sync
+
   -- 2e ligne : où acheter, où revendre, et âge des scans
   local function cycleButton(width, onClick, tipTitle, tipText)
     local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -617,10 +659,45 @@ local function create()
   sep:SetPoint("TOPLEFT", 14, -(LIST_TOP + LIST_H + 5))
   sep:SetPoint("TOPRIGHT", -14, -(LIST_TOP + LIST_H + 5))
 
+  -- 3e ligne : recherche d'un plan (tous métiers confondus)
+  local sb = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+  sb:SetSize(220, 20)
+  sb:SetPoint("TOPLEFT", 20, -84)
+  sb:SetAutoFocus(false)
+  sb:SetMaxLetters(60)
+  sb.hint = sb:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  sb.hint:SetPoint("LEFT", 2, 0)
+  sb.hint:SetText("Rechercher un plan…")
+  local function hint() sb.hint:SetShown(sb:GetText() == "" and not sb:HasFocus()) end
+  sb:SetScript("OnTextChanged", function(self)
+    local q = FP.Fold(self:GetText()):match("^%s*(.-)%s*$")
+    hint()
+    if q ~= search then search = q; selected = nil; UI.Refresh() end
+  end)
+  sb:SetScript("OnEditFocusGained", hint)
+  sb:SetScript("OnEditFocusLost", hint)
+  sb:SetScript("OnEnterPressed", sb.ClearFocus)
+  sb:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+  sb:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    GameTooltip:AddLine("Rechercher un plan")
+    GameTooltip:AddLine("Cherche dans le nom du plan et de l'objet fabriqué, dans tous les métiers, sans tenir compte des accents. Les plans non rentables sont montrés aussi. Un seul résultat s'affiche directement en détail.", 1, 1, 1, true)
+    GameTooltip:AddLine("Échap : effacer la recherche.", 0.7, 0.7, 0.7)
+    GameTooltip:Show()
+  end)
+  sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  local clear = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  clear:SetSize(22, 22)
+  clear:SetPoint("LEFT", sb, "RIGHT", 0, 0)
+  clear:SetScript("OnClick", function() sb:SetText(""); sb:ClearFocus() end)
+  f.found = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  f.found:SetPoint("LEFT", clear, "RIGHT", 4, 0)
+  f.search = sb
+
   -- bandeau : le meilleur craft de la liste affichée (clic = détail)
   local bb = CreateFrame("Button", nil, f)
-  bb:SetPoint("TOPLEFT", 14, -84)
-  bb:SetPoint("TOPRIGHT", -14, -84)
+  bb:SetPoint("TOPLEFT", 14, -110)
+  bb:SetPoint("TOPRIGHT", -14, -110)
   bb:SetHeight(20)
   local bbg = bb:CreateTexture(nil, "BACKGROUND")
   bbg:SetAllPoints(); bbg:SetColorTexture(1, 0.82, 0, 0.10)
@@ -650,6 +727,12 @@ function UI.Refresh()
   build()
   frame.prof:SetText(currentProf == ALL and ALL or ("Métier : " .. (currentProf or "aucun")))
   frame.onlyProfit:SetChecked(FP.db.settings.onlyProfit)
+  if search ~= "" then
+    if #list == 1 then selected = list[1].key end -- un seul plan trouvé : détail direct
+    frame.found:SetText(string.format("|cffffd100%d plan(s) trouvé(s)|r, tous métiers", #list))
+  else
+    frame.found:SetText("")
+  end
   for i, e in ipairs(list) do fillRow(rows[i] or makeRow(i), e) end
   -- meilleur craft (bénéfice le plus élevé) de la liste affichée
   local best
@@ -671,15 +754,28 @@ function UI.Refresh()
   for i = #list + 1, #rows do rows[i]:Hide(); rows[i].entry = nil end
   content:SetHeight(math.max(LIST_H, #list * ROW_H))
   if #list == 0 then
-    frame.empty:SetText(currentProf and (FP.db.settings.onlyProfit and "Aucune recette rentable avec les prix actuels."
+    frame.empty:SetText(search ~= "" and "Aucun plan mémorisé ne correspond à ta recherche."
+      or currentProf and (FP.db.settings.onlyProfit and "Aucune recette rentable avec les prix actuels."
       or "Aucune recette mémorisée pour ce métier.")
-      or "Ouvre ta fenêtre de Forge (ou d'un autre métier) pour que l'addon mémorise tes plans.")
+      or "Clique sur « Sync métiers », ou ouvre ta fenêtre de Forge (ou d'un autre métier), pour que l'addon mémorise tes plans.")
     frame.empty:Show()
   else
     frame.empty:Hide()
   end
   updateScan()
+  UI.SyncChanged()
   UI.RefreshDetail()
+end
+
+-- libellé du bouton de synchro (aussi appelé par Recipes.lua à chaque étape)
+function UI.SyncChanged()
+  if not frame then return end
+  local done, total, cur, manual = FP.Recipes.SyncStatus()
+  if not done then
+    frame.sync:SetText("Sync métiers")
+  else
+    frame.sync:SetText(string.format("%s %d/%d", manual and "Ouvre" or "Sync…", math.min(done + 1, total), total))
+  end
 end
 
 function UI.Show()
